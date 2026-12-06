@@ -55,10 +55,12 @@ const clockShort = (ms: number) => {
 
 const fmtSpeed = (bps: number) => (bps > 0 ? `${fmtSize(bps)}/s` : "");
 
-function TaskCard({ task, selectMode, selected, onToggle, onAct, onClearFile, onPlay, onOpen }: {
+function TaskCard({ task, selectMode, selected, confirming, onToggle, onAct, onClearFile, onPlay, onOpen }: {
   task: LocalDownloadTask;
   selectMode: boolean;
   selected: boolean;
+  /** 有确认条挂着：本项的删除入口先收起。 */
+  confirming: boolean;
   onToggle: () => void;
   onAct: (action: LocalDownloadBulkAction) => void;
   onClearFile: () => void;
@@ -136,10 +138,13 @@ function TaskCard({ task, selectMode, selected, onToggle, onAct, onClearFile, on
                 </Button>
               </>
             )}
-            <Button className="ios-dl-action ios-dl-action-quiet ios-dl-action-sm" onClick={() => onAct("remove")}>
-              <ITrash size={12} />{tr("删除记录")}
-            </Button>
-            {task.path && (
+            {/* 确认条打开时把两个删除入口藏起来，避免连点或同时冒出两条确认 */}
+            {!confirming && (
+              <Button className="ios-dl-action ios-dl-action-quiet ios-dl-action-sm" onClick={() => onAct("remove")}>
+                <ITrash size={12} />{tr("删除记录")}
+              </Button>
+            )}
+            {!confirming && task.path && (
               <Button className="ios-dl-action ios-dl-action-danger ios-dl-action-sm" onClick={onClearFile}>
                 <ITrash size={12} />{tr("删除并清文件")}
               </Button>
@@ -239,13 +244,14 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
   const confirmAt = confirmIds ? shown.findIndex((task) => confirmIds.includes(task.id)) : -1;
   const confirmBar = confirmIds ? (
     <div className="ios-dl-confirm">
-      <span className="flex-1 text-[12.5px] text-on">
-        {tr("将删除 {0} 个任务记录并清除文件，无法恢复。", confirmIds.length)}
-      </span>
+      {/* 按钮放左端：卡片上的「删除并清文件」在右端，点完手还在右边，按钮挪到左边就不会误点 */}
       <Button className="ios-dl-action" onClick={() => setConfirmIds(null)}>{tr("取消")}</Button>
       <Button className="ios-dl-action ios-dl-action-danger" onClick={() => void act("removeWithFile", confirmIds)}>
         {tr("删除文件")}
       </Button>
+      <span className="flex-1 min-w-0 text-[12.5px] text-on">
+        {tr("将删除 {0} 个任务记录并清除文件，无法恢复。", confirmIds.length)}
+      </span>
     </div>
   ) : null;
 
@@ -297,12 +303,12 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
               <IPlayF size={12} />{tr("继续")}
             </Button>
           )}
-          {picked.length > 0 && (
+          {picked.length > 0 && !confirmIds && (
             <Button className="ios-dl-action ios-dl-action-quiet" onClick={() => void act("remove", picked.map((task) => task.id))}>
               <ITrash size={14} />{tab === "active" ? tr("删除") : tr("删除记录")}
             </Button>
           )}
-          {tab === "done" && doneWithFile > 0 && (
+          {tab === "done" && doneWithFile > 0 && !confirmIds && (
             <Button className="ios-dl-action ios-dl-action-danger"
               onClick={() => setConfirmIds(picked.filter((task) => !!task.path).map((task) => task.id))}>
               <ITrash size={14} />{tr("删除并清文件")}
@@ -337,6 +343,7 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
               {index === confirmAt && confirmBar}
               <TaskCard task={task} selectMode={selectMode}
                 selected={selected.includes(task.id)}
+                confirming={!!confirmIds}
                 onToggle={() => toggleSelect(task.id)}
                 onAct={(action) => void act(action, [task.id])}
                 onClearFile={() => setConfirmIds([task.id])}
