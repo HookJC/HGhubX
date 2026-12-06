@@ -29,12 +29,16 @@ pub const MAX_IDLE_TIMEOUT_SECS: usize = 120;
 pub const DEFAULT_WALL_TIMEOUT_SECS: usize = 60;
 pub const MIN_WALL_TIMEOUT_SECS: usize = 10;
 pub const MAX_WALL_TIMEOUT_SECS: usize = 300;
+/// 缓存时长（秒）：暂停时继续往后缓多少秒的视频；0 表示不限制，一直缓到本集结束。
+pub const DEFAULT_PAUSE_BUFFER_SECS: usize = 60;
+pub const MAX_PAUSE_BUFFER_SECS: usize = 1800;
 
 static LIMIT: AtomicUsize = AtomicUsize::new(DEFAULT_LIMIT);
 static AD_SKIP: AtomicBool = AtomicBool::new(true);
 static CONNECT_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_CONNECT_TIMEOUT_SECS);
 static IDLE_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_IDLE_TIMEOUT_SECS);
 static WALL_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_WALL_TIMEOUT_SECS);
+static PAUSE_BUFFER_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_PAUSE_BUFFER_SECS);
 static FILE: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
 
 pub fn limit() -> usize {
@@ -73,7 +77,19 @@ pub fn snapshot() -> Value {
         "wallTimeout": wall_timeout_secs(),
         "minWallTimeout": MIN_WALL_TIMEOUT_SECS,
         "maxWallTimeout": MAX_WALL_TIMEOUT_SECS,
+        "pauseBuffer": pause_buffer_secs(),
+        "maxPauseBuffer": MAX_PAUSE_BUFFER_SECS,
     })
+}
+
+/// 暂停缓存时长；0 表示不限制（一直缓到本集结束）。
+pub fn pause_buffer_secs() -> usize {
+    PAUSE_BUFFER_SECS.load(Ordering::Acquire).min(MAX_PAUSE_BUFFER_SECS)
+}
+
+pub fn set_pause_buffer(secs: usize) {
+    PAUSE_BUFFER_SECS.store(secs.min(MAX_PAUSE_BUFFER_SECS), Ordering::Release);
+    save();
 }
 
 /* ───────────────────────── 超时配置 ───────────────────────── */
@@ -157,6 +173,12 @@ pub fn bind(app_data_dir: &Path) {
             Ordering::Release,
         );
     }
+    if let Some(secs) = parsed.get("pauseBuffer").and_then(Value::as_u64) {
+        PAUSE_BUFFER_SECS.store(
+            (secs as usize).min(MAX_PAUSE_BUFFER_SECS),
+            Ordering::Release,
+        );
+    }
 }
 
 fn save() {
@@ -172,6 +194,7 @@ fn save() {
         "connectTimeout": connect_timeout_secs(),
         "idleTimeout": idle_timeout_secs(),
         "wallTimeout": wall_timeout_secs(),
+        "pauseBuffer": pause_buffer_secs(),
     });
     if let Ok(text) = serde_json::to_vec_pretty(&payload) {
         let _ = std::fs::write(&path, text);

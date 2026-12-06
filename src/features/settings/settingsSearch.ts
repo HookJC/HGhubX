@@ -67,6 +67,8 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("连接超时"),
       N_("下载超时"),
       N_("超时"),
+      N_("缓存时长"),
+      N_("暂停缓存"),
       N_("OLED 防烧屏"),
       N_("闲置时自动隐藏控件"),
       N_("淡化透明度"),

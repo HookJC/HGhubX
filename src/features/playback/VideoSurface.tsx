@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useImperativeHandle, useRef, forwardRef, useState, type MutableRefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useImperativeHandle, useRef, forwardRef, useState, useSyncExternalStore, type MutableRefObject } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { createPortal } from "react-dom";
 import type Hls from "hls.js";
@@ -16,6 +16,7 @@ import type { PictureEnhancementSession } from "./PictureEnhancementCanvas";
 import { useStore, type EnhanceStrength } from "../../shared/model/store";
 import { setBalanceVolume } from "./balanceVolume";
 import { tr } from "../../shared/i18n";
+import { getDownloadPrefs, subscribeDownloadPrefs } from "../../shared/lib/localDownload";
 
 const OUTRO_COUNTDOWN_SECS = 5;
 
@@ -152,6 +153,40 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   measurementRef.current = { key: measurementKey, onSize };
   const [ready, setReady] = useState(false);
   const [outroCountdown, setOutroCountdown] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
+  const pauseBufferSecs = useSyncExternalStore(subscribeDownloadPrefs, getDownloadPrefs, getDownloadPrefs).pauseBuffer;
+  const pausedRef = useRef(paused); pausedRef.current = paused;
+  const pauseBufferRef = useRef(pauseBufferSecs); pauseBufferRef.current = pauseBufferSecs;
+
+  /**
+   * 按「缓存时长」改写 hls 的缓冲窗口：
+   * - 播放中：维持边看边缓的默认窗口（桌面 45 秒、最多 90 秒）。
+   * - 暂停中：只往后缓「缓存时长」秒，到量就停；0 = 不限制，一路缓到本集结束（同时放开按字节的上限）。
+   */
+  const applyBufferWindow = (hls: Hls, isPaused: boolean, secs: number, kick: boolean) => {
+    const playMax = isMobile ? 24 : 45;
+    const playMaxMax = isMobile ? 45 : 90;
+    const playMaxSize = isMobile ? 32 * 1000 * 1000 : 60 * 1000 * 1000;
+    const v = videoRef.current;
+    const dur = v && Number.isFinite(v.duration) ? v.duration : 0;
+    const remain = dur > 0 && v ? Math.max(0, dur - v.currentTime) : 0;
+    const cfg = hls.config as unknown as { maxBufferLength: number; maxMaxBufferLength: number; maxBufferSize: number };
+    let goal = playMax;
+    let goalSize = playMaxSize;
+    if (isPaused) {
+      // 0 = 不限制：缓到本集结尾为止；换源时还不知道时长（dur = 0），就先把窗口放到足够大，等拉流自会停在结尾
+      goal = secs === 0 ? (dur > 0 ? Math.max(playMax, remain + playMax) : 24 * 3600) : secs;
+      goalSize = secs === 0 ? 2 * 1024 * 1000 * 1000 : playMaxSize;
+    }
+    cfg.maxBufferLength = goal;
+    cfg.maxMaxBufferLength = Math.max(goal, playMaxMax);
+    cfg.maxBufferSize = goalSize;
+    trace("buffer.window", {
+      paused: isPaused, pause_buffer_secs: secs, max_buffer_length: cfg.maxBufferLength, max_buffer_size: cfg.maxBufferSize,
+    });
+    // 暂停前可能已经缓满旧上限停了，放宽后要重新起加载才继续往后补
+    if (kick && isPaused) { try { hls.startLoad(v ? v.currentTime : -1); } catch { /* ignore */ } }
+  };
   const hostRef = useRef<HTMLDivElement>(null);
   const pageCovered = useContext(PageCoveredContext);
   const [inPip, setInPip] = useState(false);
@@ -367,6 +402,8 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
         fragLoadingMaxRetry: 6,
         fragLoadingRetryDelay: 400,
       });
+      // 换源/回到前台时如果还停在暂停态，直接套用「缓存时长」，否则会按默认窗口只缓 45 秒
+      applyBufferWindow(hls, pausedRef.current, pauseBufferRef.current, false);
       hlsRef.current = hls;
       const recovery = createHlsRecovery({
         hls, video, url: source.url,
@@ -467,6 +504,14 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     return () => { disposed = true; unlisten?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  /* 播放/暂停切换、或缓存时长改动时，重算缓冲窗口；换源后由 attachHls 自行套一次。 */
+  useEffect(() => {
+    const hls = hlsRef.current;
+    if (!hls) return;
+    applyBufferWindow(hls, paused, pauseBufferSecs, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused, pauseBufferSecs, src]);
 
   const maybeSkipIntro = (v: HTMLVideoElement) => {
     const { intro, outro, mode } = skipPrefsRef.current;
@@ -579,8 +624,8 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
           maybeSkipIntro(v);
           reportSize(v);
         }}
-        onPlay={() => { if (activity.isActive()) { onPlay?.(); onPlaying?.(); } }}
-        onPause={() => { setOutroCountdown(null); onPause?.(); }}
+        onPlay={() => { setPaused(false); if (activity.isActive()) { onPlay?.(); onPlaying?.(); } }}
+        onPause={() => { setPaused(true); setOutroCountdown(null); onPause?.(); }}
         onWaiting={() => onWaiting?.()}
         onSeeked={() => { setOutroCountdown(null); onSeeked?.(); }}
         onPlaying={(e) => {

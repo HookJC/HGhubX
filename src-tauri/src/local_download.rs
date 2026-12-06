@@ -1311,6 +1311,13 @@ pub fn local_download_set_timeouts(connect: usize, idle: usize, wall: usize) -> 
     crate::download_prefs::snapshot()
 }
 
+/// 缓存时长：暂停时继续往后缓存多少秒；0 表示不限制。
+#[tauri::command]
+pub fn local_download_set_pause_buffer(secs: usize) -> Value {
+    crate::download_prefs::set_pause_buffer(secs);
+    crate::download_prefs::snapshot()
+}
+
 /// 在系统文件管理器里定位已下载的文件。
 #[tauri::command]
 pub fn local_download_reveal(id: String) -> Result<(), String> {

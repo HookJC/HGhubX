@@ -342,6 +342,8 @@ export const api = {
   setLocalAdSkip: (on: boolean) => invoke<LocalDownloadPrefs>("local_download_set_ad_skip", { on }),
   setLocalTimeouts: (connect: number, idle: number, wall: number) =>
     invoke<LocalDownloadPrefs>("local_download_set_timeouts", { connect, idle, wall }),
+  setLocalPauseBuffer: (secs: number) =>
+    invoke<LocalDownloadPrefs>("local_download_set_pause_buffer", { secs }),
   forgetLocalDownload: (id: string) => invoke<boolean>("local_download_forget", { id }),
   revealLocalDownload: (id: string) => call<void>("local_download_reveal", { id }),
   openLocalDownload: (id: string) => call<void>("local_download_open", { id }),
@@ -433,6 +435,9 @@ export type LocalDownloadPrefs = {
   maxIdleTimeout: number;
   minWallTimeout: number;
   maxWallTimeout: number;
+  /** 缓存时长（秒）：暂停时继续往后缓存多少秒；0 = 不限制 */
+  pauseBuffer: number;
+  maxPauseBuffer: number;
 };
 
 export type LocalDownloadBulkAction = "pause" | "resume" | "cancel" | "remove" | "removeWithFile";
