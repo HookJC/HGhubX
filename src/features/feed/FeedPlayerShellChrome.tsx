@@ -239,6 +239,22 @@ export function FeedPlayerShellChrome({
     });
   }, [duoDockedPanelOpen, setPanel]);
   const playbackDisabled = kind === "video" && !hasPlaybackCapability(capabilities);
+  // 灰条显示已缓冲到的位置：取「当前播放点所在的那一段」的末尾，跳进度后也不会指到别处。
+  const [bufferedEnd, setBufferedEnd] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const v = videoRef.current?.el();
+      if (!v) return;
+      const ranges = v.buffered;
+      let end = 0;
+      for (let i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) - 0.5 <= v.currentTime && v.currentTime <= ranges.end(i) + 0.5) { end = ranges.end(i); break; }
+      }
+      if (!end && ranges.length > 0) end = ranges.end(ranges.length - 1);
+      setBufferedEnd((prev) => (Math.abs(prev - end) > 0.25 ? end : prev));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [videoRef]);
   // Resolve the next episode strictly by the source's episode array order (#361), never ep + 1 arithmetic.
   const curEpIndex = episodes.findIndex((ep) => ep.ep_num === curEp);
   const nextEpisode = curEpIndex >= 0 ? episodes[curEpIndex + 1] : undefined;
@@ -282,6 +298,7 @@ export function FeedPlayerShellChrome({
       {isDesktop && !playbackDisabled && (
         <PlayerControls
           paused={paused} duration={duration} rate={rate}
+          buffered={duration > 0 ? Math.min(1, bufferedEnd / duration) : 0}
           clock={playbackClock}
           muted={muted} volume={volume} theater={theater} fullscreen={fullscreen}
           visible={active && !idle}

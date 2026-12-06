@@ -447,11 +447,11 @@ input[type="range"].hg-range::-webkit-slider-thumb { -webkit-appearance: none; w
 .desktop-seek { position: relative; height: 22px; display: flex; align-items: center; cursor: pointer; }
 .desktop-seek-track {
   pointer-events: none; position: absolute; height: 2.5px; inset: auto 0;
-  background: rgba(255,255,255,.18); border-radius: 99px; overflow: hidden;
+  background: rgba(255,255,255,.22); border-radius: 99px; overflow: hidden;
   transition: height .16s cubic-bezier(.2,0,0,1), background-color .16s ease, box-shadow .16s ease;
 }
-.desktop-seek-buffer { position: absolute; height: 100%; background: rgba(255,255,255,.12); }
-.desktop-seek-played { position: absolute; height: 100%; background: #80bbdf; border-radius: inherit; transition: background-color .16s ease; }
+.desktop-seek-buffer { position: absolute; height: 100%; background: rgba(255,255,255,.5); transition: width .25s linear; }
+.desktop-seek-played { position: absolute; height: 100%; background: #8fd0ff; border-radius: inherit; transition: background-color .16s ease; }
 .desktop-seek-thumb {
   pointer-events: none; position: absolute; top: 50%; width: 10px; height: 10px; border-radius: 50%;
   background: #fff; transform: translate(-50%, -50%) scale(0);

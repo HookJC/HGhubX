@@ -353,8 +353,10 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
         startFragPrefetch: true,
         capLevelToPlayerSize: true,
         startPosition: resume?.time ?? -1,
-        maxBufferLength: isMobile ? 18 : 28,
-        maxMaxBufferLength: isMobile ? 32 : 55,
+        // 边看边缓冲：多留一段余量，弱网时不容易一卡一卡；暂停时也会按这个上限继续往后缓存。
+        maxBufferLength: isMobile ? 24 : 45,
+        maxMaxBufferLength: isMobile ? 45 : 90,
+        maxBufferSize: isMobile ? 32 * 1000 * 1000 : 60 * 1000 * 1000,
         backBufferLength: isMobile ? 12 : 24,
         maxBufferHole: 0.5,
         nudgeOffset: 0.25,
