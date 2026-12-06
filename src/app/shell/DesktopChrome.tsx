@@ -7,7 +7,7 @@ import { Avatar } from "../../shared/ui/ui";
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import {
-  IClose, IDownload, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar,
+  IClose, IDownload, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IPlayF, IRestore, ISearch, ISettings, ISidebar,
   ISquare, ISun, ITrophy, IUser, IUserF, Logo,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -86,8 +86,8 @@ export function DesktopRail({ collapsed, onOpenSourceSwitcher }: { collapsed: bo
   });
   /* 从侧栏进入的栈页（排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
   const root = stack[0];
-  const railPage: "ranks" | "settings" | "downloads" | null =
-    root?.kind === "settings" ? "settings" : root?.kind === "ranks" ? "ranks" : root?.kind === "downloads" ? "downloads" : null;
+  const railPage: "ranks" | "settings" | "downloads" | "playurl" | null =
+    root?.kind === "settings" ? "settings" : root?.kind === "ranks" ? "ranks" : root?.kind === "downloads" ? "downloads" : root?.kind === "playurl" ? "playurl" : null;
   const onTab = (key: Tab | "search") => !stack.length && tab === key;
   const onOriginTab = (key: Tab | "search") => stack.length > 0 && railPage === null && tab === key;
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
@@ -148,6 +148,12 @@ export function DesktopRail({ collapsed, onOpenSourceSwitcher }: { collapsed: bo
               {runningDownloads > 0 && <span className="win-nav-badge" aria-hidden="true">{runningDownloads > 99 ? "99+" : runningDownloads}</span>}
             </span>
             <span className="win-nav-copy">{tr("下载")}</span>
+          </Button>
+          <Button aria-label={tr("播放")} className={`win-nav-item ${railPage === "playurl" ? "is-selected" : ""}`}
+            aria-current={railPage === "playurl" ? "page" : undefined}
+            onClick={() => { if (railPage !== "playurl" || stack.length > 1) openRootPage({ kind: "playurl" }); }}>
+            <span className="win-nav-symbol"><IPlayF size={21} strokeWidth={1.7} /></span>
+            <span className="win-nav-copy">{tr("播放")}</span>
           </Button>
           <Button aria-label={tr("设置")} aria-describedby={updateDescription} className={`win-nav-item ${railPage === "settings" ? "is-selected" : ""}`}
             aria-current={railPage === "settings" ? "page" : undefined}

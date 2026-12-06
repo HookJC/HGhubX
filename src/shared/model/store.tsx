@@ -44,6 +44,7 @@ export type Page =
   | { kind: "ranks"; key: string }
   | { kind: "settings"; key: string; section?: "内容偏好" }
   | { kind: "downloads"; key: string }
+  | { kind: "playurl"; key: string }
   | { kind: "posts"; key: string }
   | { kind: "post"; key: string; id: number }
   | { kind: "topics"; key: string }
@@ -60,6 +61,7 @@ export type PageInput =
   | { kind: "ranks" }
   | { kind: "settings"; section?: "内容偏好" }
   | { kind: "downloads" }
+  | { kind: "playurl" }
   | { kind: "posts" }
   | { kind: "post"; id: number }
   | { kind: "topics" }
@@ -315,6 +317,8 @@ type Store = {
   platform: Platform;
   theme: Theme; themePreference: ThemePreference; setTheme: (t: ThemePreference) => void;
   tab: Tab; setTab: (t: Tab) => void;
+  /** 自定义播放：在「播放」页填入的直链，转到首页全屏播放 */
+  customPlay: { url: string } | null; setCustomPlay: (v: { url: string } | null) => void;
   stack: Page[]; push: (p: PageInput) => void; openRootPage: (p: PageInput) => void; pop: () => void;
   user: User | null; setUser: (u: User | null, origin?: string) => void;
   accountScope: string; accountSync: { busy: boolean; error: string; authError: boolean; lastSynced: number; favoritesKnown: boolean };
@@ -571,6 +575,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const [stack, setStack] = useState<Page[]>([]);
+  const [customPlay, setCustomPlay] = useState<{ url: string } | null>(null);
   const persistRef = useRef<Persist>(p);
   persistRef.current = p;
   const guestOverrideRef = useRef<GuestData | null>(null);
@@ -1052,7 +1057,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Store>(() => ({
     platform: envPlatform,
     theme, themePreference, setTheme,
-    tab, setTab, stack, push, openRootPage, pop,
+    tab, setTab, stack, push, openRootPage, pop, customPlay, setCustomPlay,
     user, setUser, loginOpen, setLoginOpen, logout,
     accountScope: account.accountScope, accountSync: account.accountSync, syncAccount: account.syncAccount,
     accountGeneration: account.generation,
@@ -1094,7 +1099,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     get toasts() { return toastList; }, toast, lineEpoch,
     sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState,
-  }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, user, loginOpen, logout,
+  }), [theme, themePreference, setTheme, tab, setTab, stack, push, openRootPage, pop, customPlay, user, loginOpen, logout,
     p, account, setIdleControlsTransparency,
     setMuted, setMuteOnStartup, setSwipeEp, setPreferHevc, setBalanceVolume, setFsIdleSecs, setStartupTab, setAmbientGlow, setEnhanceMode, setEnhanceStrength, setSkipIntroSecs, setSkipOutroSecs, setHoldSlowEnabled, setHiddenPlaybackButtons, setOledGuard, srTestScale, srTestDetailGain, srTestPortraitContrast, srTestDeblock, srTestGrain, srTestFaceMask, setVolume, addSearch, removeSearch, clearSearchHist, strictSecurity, strictSecurityReady, securityPending, cliRelaxed, setStrictSecurity,
     toast, lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, refreshSourceState, theater, setTheater, fs, setFs, clean, setClean, locked, setLocked]);

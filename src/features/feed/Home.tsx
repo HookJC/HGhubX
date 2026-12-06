@@ -24,6 +24,7 @@ import {
   writeKnownPages,
 } from "./homeRandom";
 
+import { CustomPlayView } from "../playurl/PlayUrlPage";
 const loadFeed = () => import("./Feed");
 const Feed = lazy(loadFeed);
 
@@ -134,7 +135,7 @@ async function fetchPinnedTagsBatch(
 }
 
 export default function Home({ active, bottomInset }: { active: boolean; bottomInset: number }) {
-  const { toast, lineEpoch, push, activeSource, accountScope, theater } = useStore();
+  const { toast, lineEpoch, push, activeSource, accountScope, theater, customPlay, setCustomPlay } = useStore();
   const sourceId = activeSource?.id ?? "";
   const { preferences, revision, blockReason, storageError } = useContentPreferences();
   const pinnedTags = preferences.pinnedTags;
@@ -337,10 +338,11 @@ export default function Home({ active, bottomInset }: { active: boolean; bottomI
   /* A never-visited/hidden home does no new work. New-line/pin retries resume on return.
      Loaded pages and an already mounted player remain intact across navigation. */
   useEffect(() => {
+    if (customPlay) return;
     if (!active || items.length || loadingRef.current || attemptedScope.current === feedScope) return;
     void loadFeed();
     void load(true);
-  }, [active, feedScope, items.length, load]);
+  }, [active, feedScope, items.length, load, customPlay]);
   useEffect(() => { if (active && items.length) setFeedMounted(true); }, [active, items.length]);
 
   const ids = useMemo(() => {
@@ -361,6 +363,9 @@ export default function Home({ active, bottomInset }: { active: boolean; bottomI
   }, [active, filtering, ids.length, hiddenCount, loading, done, error, load, revision]);
   const loadNextFilteredPage = () => { autoFill.current = 1; void load(false); };
 
+
+  // 「播放」页填的自定义直链：整块替换首页内容，避免下面推荐流同时出声
+  if (customPlay) return <CustomPlayView url={customPlay.url} onClose={() => setCustomPlay(null)} />;
 
   return (
     <div className="absolute inset-0 bg-black flex flex-col">

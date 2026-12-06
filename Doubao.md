@@ -69,7 +69,14 @@
 - **超时配置（可改）**：设置 → 播放 → 超时配置，三项各自可调并带恢复默认：连接时间（1–30 秒，默认 5）、中断时间（5–120 秒，步进 5，默认 30）、完成时间（10–300 秒，步进 5，默认 60）。三个值存在 `download_prefs.json` 的 `connectTimeout` / `idleTimeout` / `wallTimeout`，后端每次请求现读，播放缓冲与下载分片共用，改完下一次请求即生效，不用重启。
 - **缓存时长（可改）**：设置 → 播放 → 缓存时长，默认 60 秒，按 30 秒增减，减到 0 即「不限制」——暂停后一直缓到本集结束（此时同时放开按字节的上限，否则 60MB 一到就停）。值存 `download_prefs.json` 的 `pauseBuffer`，播放器在暂停/恢复时直接改写 hls 的 `maxBufferLength` / `maxMaxBufferLength` / `maxBufferSize`，改完下一次暂停生效。
 
-### 1.6 版本号规则
+### 1.6 自定义播放（侧栏「播放」）
+
+- 左侧栏在「下载」和「设置」之间新增 **播放**：右侧是地址输入框，填 m3u8（或 mp4）直链，回车或点「在首页播放」即跳回首页，用正式播放器全屏放这个地址；首页左上角「返回推荐」退回推荐流（自定义播放期间推荐流不加载、不出声）。
+- 走的是站内同一条链路：`/hls` + `/seg` 本地代理、分片并发预取、缓存时长、三项超时都照旧生效，所以防盗链源（例如 `play.ly166.com` 这类要 UA/Referer 的站点）同样能放。
+- 地址只在本机播放、不上传；最近播放保留 8 条（`localStorage` 的 `hghubx:playurl:recent`），点一行填回输入框，右侧垃圾桶删单条。非法地址（非 http/https）就地红字提示，不跳转。
+- 实现：`src/features/playurl/PlayUrlPage.tsx`（页面 + 首页用的 `CustomPlayView`），页面以 `kind: "playurl"` 进栈；`store` 增加 `customPlay` 状态，`Home` 有值就整块换成播放器。
+
+### 1.7 版本号规则
 
 - 每改动一次，版本号低位 +1，满 10 进 1：`3.4.1 → 3.4.2 → … → 3.4.9 → 3.5.0 → … → 3.9.9 → 4.0.0`。
 - `node scripts/bump-version.mjs`（或 `pnpm version:bump`）按规则算出下一个版本，再交给 `set-version.mjs` 同步 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`Cargo.lock` 与 Android `versionCode`，四处的版本始终一致。
@@ -124,6 +131,8 @@
 | `src-tauri/src/net/edge.rs` | 图片抓取预算与空闲超时、线路记忆 |
 | `src-tauri/src/tray.rs` | 托盘图标、菜单、关闭到托盘 |
 | `src/features/downloads/Downloads.tsx` | 下载页：分页、多选、紧凑卡片 |
+| `src/features/playurl/PlayUrlPage.tsx` | 侧栏「播放」页（填 m3u8 直链）+ 首页的自定义播放器 |
+| `src/features/settings/PauseBufferSetting.tsx` | 「缓存时长」设置项 |
 | `src/shared/lib/localDownload.ts` | 前端任务订阅、批量动作、打开 / 播放封装 |
 | `src/shared/api/api.ts` | Tauri 命令封装与类型（含 `bytesPerSec`） |
 | `src/styles/ios.css` | `ios-dl-*` 系列卡片、工具条、细进度条样式 |

@@ -42,6 +42,7 @@ const ChannelPage = lazy(() => import("../features/category/Category").then(modu
 const Profile = lazy(() => import("../features/account/Profile"));
 const SettingsPage = lazy(() => import("../features/settings/Settings"));
 const DownloadsPage = lazy(() => import("../features/downloads/Downloads"));
+const PlayUrlPage = lazy(() => import("../features/playurl/PlayUrlPage"));
 const SourceQuickSwitcher = lazy(() => import("../features/settings/SourceQuickSwitcher"));
 const SourceManager = lazy(() => import("../features/settings/SourceManager"));
 const LinePicker = lazy(() => import("../features/settings/LinePicker"));
@@ -482,6 +483,7 @@ function StackPageContent({ page, onBack, wide, top, bottomInset, overlayOpen }:
   if (page.kind === "ranks") return capabilities.catalog.rankings ? <RankPage onBack={onBack} wide={wide} /> : unsupported;
   if (page.kind === "settings") return <SettingsPage onBack={onBack} wide={wide} initialSection={page.section} />;
   if (page.kind === "downloads") return <DownloadsPage onBack={onBack} />;
+  if (page.kind === "playurl") return <PlayUrlPage onBack={onBack} />;
   if (page.kind === "posts") return capabilities.posts ? <PostsPage onBack={onBack} wide={wide} /> : unsupported;
   if (page.kind === "post") return capabilities.posts ? <PostDetail id={page.id} onBack={onBack} active={top && !overlayOpen} /> : unsupported;
   if (page.kind === "topics") return capabilities.catalog.topics ? <TopicsPage onBack={onBack} wide={wide} /> : unsupported;
