@@ -2,7 +2,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fmtTime } from "../../shared/api/api";
 import { useSeekInput } from "./useSeekInput";
-import { ICheck, ICompress, IExpand, ILockF, INext, IPauseF, IPlayF, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
+import { ICheck, ICompress, IDownload, IExpand, ILockF, INext, IPauseF, IPlayF, ITheater, IVertSwap, IVol, IVolMute } from "../../shared/ui/icons";
 import type { PlaybackClock } from "./playbackClock";
 import { PLAYBACK_RATES } from "./playbackRates";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -36,15 +36,25 @@ type Props = {
   onFullscreen: () => void;
   onNext?: () => void;
   onToggleSwipe?: () => void;
+  /** 可用的下载方式：0 个不显示按钮，1 个直接执行，多个点开选择。 */
+  downloads?: PlayerDownloadOption[];
+  onDownload?: (id: string) => void;
+};
+
+export type PlayerDownloadOption = {
+  id: string;
+  label: string;
+  hint?: string;
 };
 
 const formatClock = (s: number) => fmtTime(Math.max(0, s || 0)).padStart(5, "0");
 
 export default function PlayerControls({
   paused, clock, duration, buffered = 0, rate, muted, volume, theater = false, fullscreen = false, dockInset = 0,
-  visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("下一个"), swipeEp = false, onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onLock, onTheater, onFullscreen, onNext, onToggleSwipe,
+  visible = true, seekEnabled = true, seekKey, nextDisabled = false, nextTitle = tr("下一个"), swipeEp = false, onToggle, onSeek, onSeekInteraction, onRate, onMute, onVolume, onLock, onTheater, onFullscreen, onNext, onToggleSwipe, downloads, onDownload,
 }: Props) {
   const [speedOpen, setSpeedOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const clockTime = useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
   const seek = useSeekInput({ time: clockTime, duration, enabled: seekEnabled, resetKey: seekKey, onInteraction: onSeekInteraction,
@@ -84,6 +94,28 @@ export default function PlayerControls({
   useEffect(() => {
     if (!visible) setSpeedOpen(false);
   }, [visible]);
+
+  useEffect(() => {
+    if (!downloadOpen) return;
+    const outside = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!(target instanceof Element) || !target.closest(".player-download-slot")) setDownloadOpen(false);
+    };
+    const onEscape = (e: KeyboardEvent) => { if (e.key === "Escape") setDownloadOpen(false); };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", onEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", onEscape, true);
+    };
+  }, [downloadOpen]);
+
+  useEffect(() => {
+    if (!visible) setDownloadOpen(false);
+  }, [visible]);
+  useEffect(() => {
+    if (!downloads || downloads.length < 2) setDownloadOpen(false);
+  }, [downloads]);
 
   return (
     <div ref={boxRef} className={`desktop-controls ${fullscreen ? "is-fullscreen" : ""} ${visible ? "" : "is-hidden"}`}
@@ -168,6 +200,33 @@ export default function PlayerControls({
               onChange={(e) => onVolume(Number(e.target.value))} />
           </div>
         </div>
+        {downloads && downloads.length > 0 && (
+          <div className="player-speed-slot player-download-slot">
+            <Button className="player-control player-download" aria-label={tr("下载")}
+              aria-haspopup={downloads.length > 1 ? "menu" : undefined}
+              aria-expanded={downloads.length > 1 ? downloadOpen : undefined}
+              data-tooltip={downloads.length > 1 ? tr("选择下载方式") : downloads[0].label}
+              onClick={() => {
+                if (downloads.length === 1) onDownload?.(downloads[0].id);
+                else setDownloadOpen((v) => !v);
+              }}>
+              <IDownload size={19} strokeWidth={1.6} />
+            </Button>
+            {downloadOpen && downloads.length > 1 && (
+              <div className="player-speed-menu player-download-menu" role="menu" aria-label={tr("下载方式")}>
+                <span className="player-menu-title">{tr("下载方式")}</span>
+                {downloads.map((option) => (
+                  <Button key={option.id} role="menuitem" onClick={() => { setDownloadOpen(false); onDownload?.(option.id); }}>
+                    <span className="player-download-item">
+                      <span className="player-download-label">{option.label}</span>
+                      {option.hint && <span className="player-download-hint">{option.hint}</span>}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <Button className="player-control" aria-label={tr("锁定播放控制")} aria-pressed={false} data-tooltip={tr("锁定播放控制")} onClick={onLock}><ILockF size={18} /></Button>
         {!fullscreen && onTheater && (
           <Button className={`player-control ${theater ? "is-on" : ""}`} aria-label={tr("影院模式")} aria-pressed={theater}

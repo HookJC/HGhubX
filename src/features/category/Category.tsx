@@ -8,6 +8,7 @@ import { MediaCard, Masonry, RowCard } from "../../shared/ui/cards";
 import { FilteredContent } from "../../shared/ui/FilteredContent";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { AUTO_LOAD_EMPTY_PAGE_LIMIT, useAutoLoadMore } from "../../shared/lib/useAutoLoadMore";
+import { listPageSize } from "../../shared/lib/listPageSize";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
 import { InplaceSearch, useInplaceSearchShortcut } from "../search/InplaceSearch";
 import { Empty } from "../../shared/ui/ui";
@@ -387,7 +388,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
   const [serverSort, setServerSort] = useState(defaultSort);
   const [metricSort, setMetricSort] = useState<VideoSortMetric>("default");
   const [metricDirection, setMetricDirection] = useState<VideoSortDirection>("desc");
-  const [metricVisible, setMetricVisible] = useState(20);
+  const [metricVisible, setMetricVisible] = useState(() => listPageSize(20));
   const metricLoaded = useRef(false);
   const [pageItems, setPageItems] = useState<VideoCard[][]>([]);
   const items = useMemo(() => pageItems.flat(), [pageItems]);
@@ -419,7 +420,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
     setLoading(true);
     setRefreshing(true);
     setErr(null);
-    setMetricVisible(20);
+    setMetricVisible(listPageSize(20));
     let all: VideoCard[] = [];
     let totalPages = 1;
     let requestedPages = 1;
@@ -475,7 +476,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
     if (reset) { setRefreshing(true); setEmptyStreak(0); }
     try {
       const next = reset ? 1 : page + 1;
-      const res = await fetchChannelPage(next, 20, sortOverride);
+      const res = await fetchChannelPage(next, listPageSize(20), sortOverride);
       if (seq !== requestSeq.current) return;
       const incoming = res?.items || [];
       setPageItems((prev) => {
@@ -508,7 +509,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
     if (value === metricSort && direction === metricDirection) return;
     if (scrollContainer.current) scrollContainer.current.scrollTop = 0;
     setErr(null);
-    setMetricVisible(20);
+    setMetricVisible(listPageSize(20));
     if (value === "default") {
       metricLoaded.current = false;
       setMetricSort("default");
@@ -555,7 +556,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
   useEffect(() => {
     setPageItems([]); setPage(0); setPages(1);
     setServerSort(defaultSort); setSearching(false);
-    setMetricSort("default"); setMetricDirection("desc"); setMetricVisible(20); metricLoaded.current = false;
+    setMetricSort("default"); setMetricDirection("desc"); setMetricVisible(listPageSize(20)); metricLoaded.current = false;
     void loadMore(true, defaultSort);
     return () => { requestSeq.current++; busy.current = false; };
     /* eslint-disable-next-line */
@@ -572,7 +573,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
     watchKey: `${page}:${pages}:${items.length}:${metricSort}:${metricDirection}:${metricVisible}`,
     onLoadMore: () => {
       if (metricSort !== "default") {
-        setMetricVisible(count => Math.min(count + 20, sortedItems.length));
+        setMetricVisible(count => Math.min(count + listPageSize(20), sortedItems.length));
       } else {
         void loadMore();
       }

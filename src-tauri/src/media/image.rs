@@ -4,7 +4,7 @@
 //! source declares `manifest.media.imageDecrypt`, `/img` uses that source's
 //! parameters to decrypt encrypted covers. Plain JPEG/PNG/GIF/WebP pass through.
 
-use crate::net::fetch_bytes;
+use crate::net::fetch_image_bytes;
 use aes::cipher::{BlockDecrypt, KeyInit};
 use aes::Aes128;
 use once_cell::sync::Lazy;
@@ -20,7 +20,11 @@ type ImageLoad = tokio::sync::OnceCell<ImageResult>;
 type ImageFlights = HashMap<(u64, String), Weak<ImageLoad>>;
 static IMG_LOADING: Lazy<Mutex<ImageFlights>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static IMG_GENERATION: AtomicU64 = AtomicU64::new(0);
-static IMG_FETCH_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+/* 封面磁盘缓存：自定义协议返回的响应不会被 WebView2 的 HTTP 缓存接管，
+   每次进分类/搜索都要重新下整屏封面。这里按 URL 落盘，二进即秒开。 */
+static IMG_DISK: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+const IMG_DISK_MAX_FILES: usize = 3000;
+static IMG_FETCH_SEM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 const IMG_CACHE_MAX: usize = 240;
 const IMG_CACHE_MAX_BYTES: usize = 48 * 1024 * 1024;
 
@@ -75,6 +79,48 @@ fn image_kind(buf: &[u8]) -> Option<&'static str> {
     None
 }
 
+/* ───────────────────────── 磁盘缓存 ───────────────────────── */
+
+pub(super) fn bind_disk(dir: std::path::PathBuf) {
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    prune_disk(&dir);
+    if let Ok(mut slot) = IMG_DISK.lock() {
+        *slot = Some(dir);
+    }
+}
+
+/// 超过上限时删掉最旧的一半，避免缓存目录无限长大。
+fn prune_disk(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let meta = entry.metadata().ok()?;
+            meta.is_file().then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), path))
+        })
+        .collect();
+    if files.len() <= IMG_DISK_MAX_FILES {
+        return;
+    }
+    files.sort_by_key(|(at, _)| *at);
+    let cut = files.len() - IMG_DISK_MAX_FILES / 2;
+    for (_, path) in files.into_iter().take(cut) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn disk_path(key: &str) -> Option<std::path::PathBuf> {
+    let dir = IMG_DISK.lock().ok()?.clone()?;
+    // FNV-1a 64：稳定、无依赖，够做文件名。
+    let hash = key.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    Some(dir.join(format!("{hash:016x}.img")))
+}
+
 /// 取封面：命中缓存直接返回；同地址的进行中请求共享下载和解密结果。
 pub async fn load_image(url: &str) -> ImageResult {
     let req_scope = crate::net::request_scope();
@@ -105,8 +151,19 @@ async fn download_image(url: &str, cache_key: &str, req_scope: crate::net::Reque
         let kind = image_kind(&hit).unwrap_or("image/jpeg");
         return Ok((kind.to_string(), hit));
     }
+    // 上一次运行下载过的封面：直接读盘，不再回源。
+    if let Some(path) = disk_path(cache_key) {
+        if let Ok(bytes) = tokio::fs::read(&path).await {
+            if let Some(kind) = image_kind(&bytes) {
+                let arc = Arc::new(bytes);
+                super::lock(&IMG_CACHE).insert(cache_key.to_string(), arc.clone(), arc.len());
+                return Ok((kind.to_string(), arc));
+            }
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+    }
     let _permit = IMG_FETCH_SEM.acquire().await.map_err(|_| "图片请求通道已关闭".to_string())?;
-    let (_, bytes) = fetch_bytes(url).await?;
+    let (_, bytes) = fetch_image_bytes(url).await?;
     let plain = if bytes.is_empty() { return Err("封面内容为空".into()); } else if image_kind(&bytes).is_some() {
         bytes
     } else if let Some((key, iv)) = crate::source::active_image_decrypt() {
@@ -117,6 +174,10 @@ async fn download_image(url: &str, cache_key: &str, req_scope: crate::net::Reque
     };
     let kind = image_kind(&plain).ok_or_else(|| "封面格式无效".to_string())?.to_string();
     let arc = Arc::new(plain);
+    if let Some(path) = disk_path(cache_key) {
+        let bytes = arc.clone();
+        tokio::spawn(async move { let _ = tokio::fs::write(path, &bytes[..]).await; });
+    }
     let mut cache = super::lock(&IMG_CACHE);
     // 清缓存或切换配置代次后，旧下载可完成当前显示，但不再把结果写回新一代缓存。
     if IMG_GENERATION.load(Ordering::Acquire) == generation && crate::net::request_scope() == req_scope {
@@ -127,6 +188,13 @@ async fn download_image(url: &str, cache_key: &str, req_scope: crate::net::Reque
 
 pub(super) fn clear_cache() {
     if let Ok(mut g) = IMG_CACHE.lock() { IMG_GENERATION.fetch_add(1, Ordering::AcqRel); g.clear(); }
+    // 用户点“清除缓存”时，磁盘上的封面也要一并清掉。
+    let dir = IMG_DISK.lock().ok().and_then(|d| d.clone());
+    if let Some(dir) = dir {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() { let _ = std::fs::remove_file(entry.path()); }
+        }
+    }
 }
 
 pub(super) fn stats() -> (usize, usize, usize) {

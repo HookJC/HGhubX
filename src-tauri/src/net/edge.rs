@@ -8,6 +8,9 @@ use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// 正文逐块读取的空闲上限：超过这么久没有新字节就判死（只用于封面这类小图）。
+const IDLE_CHUNK_TIMEOUT: Duration = Duration::from_secs(6);
+
 pub(super) fn retryable_error(error: &str) -> bool {
     if error == "401" {
         return false;
@@ -73,7 +76,26 @@ pub async fn fetch_bytes(url: &str) -> Result<(Option<String>, Vec<u8>), String>
         .map(|(_, ctype, bytes)| (ctype, bytes))
 }
 
+/// 封面这类几十 KB 的小图：单次尝试给 12s（源站首字节常常要 1.5s 以上，卡得太紧会把
+/// 正在下载的连接掐掉再重来，反而更慢），总预算 26s，失败就换 DNS 线路重试；
+/// 正文另有 6s 逐块空闲超时，卡死的连接能早点腾出并发槽。
+pub async fn fetch_image_bytes(url: &str) -> Result<(Option<String>, Vec<u8>), String> {
+    fetch_bytes_budgeted(url, Duration::from_secs(26), Duration::from_secs(12), Some(IDLE_CHUNK_TIMEOUT))
+        .await
+        .map(|(_, ctype, bytes)| (ctype, bytes))
+}
+
 pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, Vec<u8>), String> {
+    // Keep total fetch+retry wall-clock strictly below Android wry's 30s custom-protocol channel timeout.
+    fetch_bytes_budgeted(url, Duration::from_secs(22), Duration::from_secs(11), None).await
+}
+
+async fn fetch_bytes_budgeted(
+    url: &str,
+    total: Duration,
+    per_attempt: Duration,
+    idle: Option<Duration>,
+) -> Result<(String, Option<String>, Vec<u8>), String> {
     let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
     let resource = crate::playback_log::resource_id(url);
     let mut attempt = 0;
@@ -91,7 +113,7 @@ pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, 
             .is_some_and(|routes| routes.prefers_public(&host, Instant::now())),
     );
     // Keep total fetch+retry wall-clock strictly below Android wry's 30s custom-protocol channel timeout.
-    let deadline = Instant::now() + Duration::from_secs(22);
+    let deadline = Instant::now() + total;
     with_retry(true, || {
         attempt += 1;
         let attempt = attempt;
@@ -105,7 +127,7 @@ pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, 
             if remaining < Duration::from_secs(2) {
                 return Err("请求超时".to_string());
             }
-            let attempt_timeout = remaining.min(Duration::from_secs(11));
+            let attempt_timeout = remaining.min(per_attempt);
             let using_public_dns = public_dns.load(Ordering::Relaxed);
             let started = Instant::now();
             crate::playback_log::record(
@@ -139,7 +161,22 @@ pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, 
                 let mut bytes = Vec::with_capacity(cap);
                 let body_budget = deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(2));
                 tokio::time::timeout(body_budget, async {
-                    while let Some(chunk) = resp.chunk().await.map_err(|e| err_text(&e))? {
+                    // 逐块读超时：源站常见“给了响应头却把正文卡死”，一次等满整个预算会白占
+                    // 一个并发槽十几秒。正文只要 6s 没有新字节就判死，立刻换线路重试。
+                    loop {
+                        let chunk = match idle {
+                            Some(idle) => match tokio::time::timeout(idle, resp.chunk()).await {
+                                Ok(Ok(Some(chunk))) => chunk,
+                                Ok(Ok(None)) => break,
+                                Ok(Err(e)) => return Err(err_text(&e)),
+                                Err(_) => return Err("请求超时".to_string()),
+                            },
+                            None => match resp.chunk().await {
+                                Ok(Some(chunk)) => chunk,
+                                Ok(None) => break,
+                                Err(e) => return Err(err_text(&e)),
+                            },
+                        };
                         crate::media_stats::record_rx(chunk.len() as u64);
                         bytes.extend_from_slice(&chunk);
                     }
@@ -152,7 +189,10 @@ pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, 
             .await;
             if using_public_dns {
                 if let Ok(mut routes) = MEDIA_DNS_ROUTES.lock() {
-                    if result.is_ok() {
+                    // 只有“响应够快”的公共 DNS 成功才值得设为优先线路。备用 DNS 解析出来的
+                    // 边缘 IP 可能给得出响应头却把正文拖到十几秒，把这种慢成功也记住，后面每张
+                    // 封面都会先在这条坏线路上白等一次超时——缩略图一屏就要几十秒。
+                    if result.is_ok() && started.elapsed() < Duration::from_secs(3) {
                         routes.remember(host, Instant::now());
                     } else {
                         routes.forget(host);

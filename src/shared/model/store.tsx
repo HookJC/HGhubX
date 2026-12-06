@@ -43,6 +43,7 @@ export type Page =
   | { kind: "channel"; key: string; cate: string; name: string }
   | { kind: "ranks"; key: string }
   | { kind: "settings"; key: string; section?: "内容偏好" }
+  | { kind: "downloads"; key: string }
   | { kind: "posts"; key: string }
   | { kind: "post"; key: string; id: number }
   | { kind: "topics"; key: string }
@@ -58,6 +59,7 @@ export type PageInput =
   | { kind: "channel"; cate: string; name: string }
   | { kind: "ranks" }
   | { kind: "settings"; section?: "内容偏好" }
+  | { kind: "downloads" }
   | { kind: "posts" }
   | { kind: "post"; id: number }
   | { kind: "topics" }
@@ -141,6 +143,18 @@ type Persist = GuestData & {
   hiddenPlaybackButtons: PlaybackButton[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
+  /** 播放页「下载」按钮打开的地址模板，{name}、{addr}、{dir} 会被视频名、流地址和目录名替换；空串（默认）表示按钮不显示。 */
+  downloadTemplate: string;
+  /** 浏览器下载开关：关掉后只隐藏入口，模板内容保留。 */
+  downloadBrowserEnabled: boolean;
+  /** 本地下载开关：关掉后只隐藏入口，目录内容保留。 */
+  downloadLocalEnabled: boolean;
+  /** 本地下载目录（绝对路径），空串表示未配置、不显示本地下载入口。 */
+  downloadDir: string;
+  /** 关闭窗口时隐藏到托盘（默认开）；最小化始终隐藏到托盘。 */
+  closeToTray: boolean;
+  /** 启动与后台自动检查更新（默认开）；关掉后只保留手动检查。 */
+  autoCheckUpdate: boolean;
 };
 
 const LS = STORAGE_KEYS.app;
@@ -150,7 +164,25 @@ const DEFAULTS: Persist = {
   balanceVolume: false, fsIdleSecs: 3, startupTab: "home", ambientGlow: true, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
   skipIntroSecs: 0, skipOutroSecs: 0, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
+  downloadTemplate: "",
+  downloadBrowserEnabled: true,
+  downloadLocalEnabled: true,
+  downloadDir: "",
+  closeToTray: true,
+  autoCheckUpdate: true,
 };
+
+/** 目录只做去空白；是否可用（绝对路径、能不能写）由 Rust 侧校验。 */
+function normalizeDownloadDir(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/** 默认不预置任何地址模板（下载按钮默认不出现）；只接受 http/https，其余归为空。 */
+function normalizeDownloadTemplate(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim();
+  return /^https?:\/\//i.test(text) ? text : "";
+}
 
 function clampSkipSecs(raw: unknown): number {
   const n = Number(raw);
@@ -237,7 +269,7 @@ function loadPersist(): Persist {
       playbackWheelEdgeMode: _pwem,
       ...rest
     } = p as Persist & Record<string, unknown>;
-    return { ...rest, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, hiddenPlaybackButtons, oledGuard, history: normalizeHistory(p.history) };
+    return { ...rest, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, hiddenPlaybackButtons, oledGuard, downloadTemplate: normalizeDownloadTemplate(p.downloadTemplate), downloadBrowserEnabled: p.downloadBrowserEnabled !== false, downloadLocalEnabled: p.downloadLocalEnabled !== false, downloadDir: normalizeDownloadDir(p.downloadDir), closeToTray: p.closeToTray !== false, autoCheckUpdate: p.autoCheckUpdate !== false, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -329,6 +361,18 @@ type Store = {
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
+  /** 播放页「下载」按钮的地址模板；空串表示隐藏浏览器下载入口。 */
+  downloadTemplate: string; setDownloadTemplate: (template: string) => void;
+  /** 浏览器下载开关（不清配置）。 */
+  downloadBrowserEnabled: boolean; setDownloadBrowserEnabled: (on: boolean) => void;
+  /** 本地下载开关（不清配置）。 */
+  downloadLocalEnabled: boolean; setDownloadLocalEnabled: (on: boolean) => void;
+  /** 本地下载目录；空串表示隐藏本地下载入口。 */
+  downloadDir: string; setDownloadDir: (dir: string) => void;
+  /** 关闭窗口时隐藏到托盘（默认开）。 */
+  closeToTray: boolean; setCloseToTray: (on: boolean) => void;
+  /** 自动检查更新（默认开）。 */
+  autoCheckUpdate: boolean; setAutoCheckUpdate: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
   srTestScale: SuperResolutionTestScale; setSrTestScale: (scale: SuperResolutionTestScale) => void;
   /** Test-only gain for the FSRCNNX detail composite. */
@@ -622,6 +666,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sourceStateRef = useRef(sourceState);
   sourceStateRef.current = sourceState;
   const sourceReady = sourceState !== null && sourceState !== "unsupported";
+
+  useEffect(() => {
+    // 托盘开关以 Rust 侧 window_prefs.json 为准（用户可能在托盘里直接退出过）
+    let alive = true;
+    void api.trayPrefs()
+      .then((prefs) => { if (alive && typeof prefs?.closeToTray === "boolean") setP((s) => (s.closeToTray === prefs.closeToTray ? s : { ...s, closeToTray: prefs.closeToTray })); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     if (!sourceReady) return;
@@ -968,6 +1021,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
+  const setDownloadTemplate = useCallback((template: string) => {
+    const downloadTemplate = normalizeDownloadTemplate(template);
+    setP((s) => ({ ...s, downloadTemplate }));
+  }, []);
+  const setDownloadBrowserEnabled = useCallback((on: boolean) => {
+    setP((s) => ({ ...s, downloadBrowserEnabled: on }));
+  }, []);
+  const setDownloadLocalEnabled = useCallback((on: boolean) => {
+    setP((s) => ({ ...s, downloadLocalEnabled: on }));
+  }, []);
+  const setDownloadDir = useCallback((dir: string) => {
+    const downloadDir = normalizeDownloadDir(dir);
+    setP((s) => ({ ...s, downloadDir }));
+  }, []);
+  /* 托盘开关的真身在 Rust（window_prefs.json），这里只做镜像 + 落盘通知 */
+  const setCloseToTray = useCallback((on: boolean) => {
+    setP((s) => ({ ...s, closeToTray: on }));
+    void api.setCloseToTray(on).catch(() => {});
+  }, []);
+  const setAutoCheckUpdate = useCallback((on: boolean) => {
+    setP((s) => ({ ...s, autoCheckUpdate: on }));
+  }, []);
   const setVolume = useCallback((v: number) => {
     const volume = Math.max(0, Math.min(1, v));
     if (volume > 0) lastVolumeRef.current = volume;
@@ -1003,6 +1078,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     oledGuard: p.oledGuard, setOledGuard,
+    downloadTemplate: p.downloadTemplate, setDownloadTemplate,
+    downloadBrowserEnabled: p.downloadBrowserEnabled, setDownloadBrowserEnabled,
+    downloadLocalEnabled: p.downloadLocalEnabled, setDownloadLocalEnabled,
+    downloadDir: p.downloadDir, setDownloadDir,
+    closeToTray: p.closeToTray, setCloseToTray,
+    autoCheckUpdate: p.autoCheckUpdate, setAutoCheckUpdate,
     srTestScale, setSrTestScale,
     srTestDetailGain, setSrTestDetailGain,
     srTestPortraitContrast, setSrTestPortraitContrast,

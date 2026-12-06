@@ -168,6 +168,20 @@ function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingInd
   const [err, setErr] = useState(false);
   const [index, setIndex] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  /* 分类/搜索一屏能挂上百张封面，全交给浏览器 lazy 会把远处区块也拉起来，
+     抢掉真正在视口里的那几张。这里只让「接近视口」的封面发请求。 */
+  const frameRef = React.useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(eager);
+  useEffect(() => {
+    if (near) return;
+    const el = frameRef.current;
+    if (!el || typeof IntersectionObserver !== "function") { setNear(true); return; }
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setNear(true); io.disconnect(); }
+    }, { rootMargin: "700px 900px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
   const url = urls[index] ?? "";
   const isLast = index >= urls.length - 1;
   const maxRetries = !raw && isLast ? (urls.length > 1 ? 1 : 2) : 0;
@@ -180,11 +194,11 @@ function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingInd
     setErr(true);
   };
   return (
-    <div className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame">
+    <div ref={frameRef} className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame">
       {!ok && !err && <div className="absolute inset-0 shimmer" />}
       {loadingIndicator && !ok && <div className="absolute inset-0 grid place-items-center"><Loader label={tr("封面加载中")} /></div>}
       {err && !loadingIndicator && <div className="ios-image-error" role="img" aria-label={alt || tr("封面暂不可用")}>HG</div>}
-      {url && <Image src={retryUrl} alt={alt} loading={eager ? "eager" : "lazy"} fetchPriority={fetchPriority}
+      {url && near && <Image src={retryUrl} alt={alt} loading={eager ? "eager" : "lazy"} fetchPriority={fetchPriority}
         onLoad={() => { setOk(true); setErr(false); }}
         onError={handleError}
         className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${ok ? "opacity-100" : "opacity-0"}`} draggable={false} />}

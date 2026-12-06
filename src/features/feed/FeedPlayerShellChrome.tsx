@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react";
 import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { fmtTime } from "../../shared/api/api";
+import { api, fmtTime } from "../../shared/api/api";
 import type { Episode, Post, VideoCard } from "../../shared/api/types";
 import { useStore, type PageInput, type Toast } from "../../shared/model/store";
 import { openLinePicker } from "../../shared/model/quickOverlays";
@@ -9,7 +9,7 @@ import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared
 import { Sheet } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { useIosDuoLayout } from "../../shared/lib/iosDuo";
-import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type VideoHandle } from "../playback";
+import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type PlayerDownloadOption, type VideoHandle } from "../playback";
 import { nextQuickRate } from "../playback/playbackRates";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
@@ -22,7 +22,10 @@ import {
   IBack, IBoltF, IClose, ICompress, IList, ILockF, IMore, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
+import { buildDownloadUrl, sanitizeFolderName } from "../../shared/lib/downloadLink";
+import { startLocalDownload, startSeriesDownload } from "../../shared/lib/localDownload";
 import { hasPlaybackCapability } from "../../shared/lib/demoSource";
+import { appName } from "../../edition";
 
 const VideoDetailsPanel = lazy(() => import("./VideoDetailsPanel"));
 const EpisodesPanel = lazy(() => import("./Panels").then(m => ({ default: m.EpisodesPanel })));
@@ -72,6 +75,8 @@ type Props = {
   playKey: string;
   curId: number;
   curEp: number;
+  /** 当前播放已解析出的原始流地址，用于「下载」按钮拼地址。 */
+  streamUrl?: string;
   kind: "video" | "post";
   meta: FeedMeta;
   liked?: boolean;
@@ -118,12 +123,70 @@ export function FeedPlayerShellChrome({
   paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
   muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, hasQuality = true, portraitFit, setPortraitFit,
   playKey, curId, curEp, kind, meta, liked = false, collected = false, likePending = false, collectPending = false, onLike, onFav, likeCount, collectCount, episodes, related,
+  streamUrl,
   follows, followPending, post, articleHtml, panel, setPanel, onSeatedDetailChange,
   scrub, barPct, onBarDown, onBarMove, onBarUp,
   pickEp, desktopNext, onNext, lockControls, landscapeVideo = false, enterFs, toggleFull, exitFs,
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast,
 }: Omit<Props, "clean">) {
-  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons } = useStore();
+  const { capabilities, lineEpoch, platform, hiddenPlaybackButtons, downloadTemplate, downloadBrowserEnabled, downloadLocalEnabled, downloadDir, activeSource } = useStore();
+  // 「下载」按钮：浏览器下载拼地址交给系统浏览器；本地下载直接落到本机目录。
+  // dir 参数：多集取剧集名称，单集取当前资源站名称（如「爱奇艺」），都做文件夹名净化。
+  const multiEpisode = episodes.length > 1;
+  const downloadName = multiEpisode ? `${meta.title} 第${curEp}集` : meta.title;
+  const downloadHref = downloadBrowserEnabled
+    ? buildDownloadUrl(downloadTemplate, {
+      name: downloadName,
+      dir: sanitizeFolderName(multiEpisode ? meta.title : activeSource?.name, appName),
+      streamUrl: streamUrl ?? "",
+    })
+    : null;
+  const localDir = downloadDir.trim();
+  const localDownloadReady = downloadLocalEnabled && !!localDir && !!streamUrl;
+  const downloadOptions = useMemo<PlayerDownloadOption[]>(() => [
+    ...(downloadHref ? [{ id: "browser", label: tr("浏览器下载"), hint: tr("交给外部下载服务") }] : []),
+    ...(localDownloadReady ? [{ id: "local", label: tr("下载到本机"), hint: localDir }] : []),
+    ...(localDownloadReady && episodes.length > 1
+      ? [{ id: "series", label: tr("下载整部剧"), hint: tr("共 {0} 集", episodes.length) }]
+      : []),
+  ], [downloadHref, episodes.length, localDownloadReady, localDir]);
+  const openDownload = useCallback(() => {
+    if (!downloadHref) return;
+    void api.openUrl(downloadHref).catch(() => toast(tr("打开浏览器失败，请检查下载地址模板"), "info"));
+  }, [downloadHref, toast]);
+  const startLocal = useCallback(() => {
+    if (!localDownloadReady || !streamUrl) return;
+    void startLocalDownload({ url: streamUrl, dir: localDir, fileName: downloadName }).then((result) => {
+      if (result.ok) {
+        toast(tr("已开始下载，可在「下载」页查看进度"), "ok");
+        return;
+      }
+      if (result.message.includes("已下载")) toast(tr("这个地址已经下载过了"), "info");
+      else if (result.message.includes("正在下载")) toast(tr("这个地址正在下载中"), "info");
+      else toast(`${tr("下载失败")}：${result.message}`, "info");
+    });
+  }, [downloadName, localDir, localDownloadReady, streamUrl, toast]);
+  const startSeries = useCallback(() => {
+    if (!localDownloadReady || episodes.length < 2) return;
+    toast(tr("正在解析整部剧的播放地址…"), "info");
+    void startSeriesDownload({ videoId: curId, title: meta.title, episodes, dir: localDir }).then((progress) => {
+      if (progress.started === 0) {
+        toast(tr("没有可下载的剧集"), "info");
+        return;
+      }
+      toast(
+        progress.skipped > 0
+          ? `${tr("已加入 {0} 集下载，跳过 {1} 集", progress.started, progress.skipped)}`
+          : `${tr("已加入 {0} 集下载", progress.started)}`,
+        "ok",
+      );
+    });
+  }, [curId, episodes, localDir, localDownloadReady, meta.title, toast]);
+  const pickDownload = useCallback((id: string) => {
+    if (id === "browser") openDownload();
+    else if (id === "series") startSeries();
+    else startLocal();
+  }, [openDownload, startLocal, startSeries]);
   const isHidden = (button: PlaybackButton) => !isDesktop
     && !isPlaybackButtonAlwaysVisible(button)
     && hiddenPlaybackButtons.includes(button);
@@ -229,6 +292,8 @@ export function FeedPlayerShellChrome({
           onTheater={() => setTheater((v) => !v)}
           onFullscreen={toggleFull}
           onNext={onNext}
+          onDownload={downloadOptions.length ? pickDownload : undefined}
+          downloads={downloadOptions}
         />
       )}
 

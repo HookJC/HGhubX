@@ -35,6 +35,11 @@ pub const LOCAL_ORIGIN: &str = crate::linux_http::ORIGIN;
 #[cfg(not(any(target_os = "windows", target_os = "android", all(target_os = "linux", not(target_env = "ohos")))))]
 pub const LOCAL_ORIGIN: &str = "hg://localhost";
 
+/// 封面磁盘缓存目录（WebView 不会缓存自定义协议响应，只能自己存）。
+pub fn bind_image_disk(dir: std::path::PathBuf) {
+    image::bind_disk(dir);
+}
+
 /// 清空封面 / 播放列表 / Key / 分片内存缓存
 pub fn clear_caches() {
     crate::media_prefetch::clear();
@@ -42,6 +47,11 @@ pub fn clear_caches() {
     image::clear_cache();
     hls::clear_cache();
     segment::clear_cache();
+}
+
+/// 只清播放列表缓存：广告跳过开关切换后，已改写过的列表必须重新生成。
+pub fn invalidate_playlists() {
+    hls::clear_cache();
 }
 
 pub fn cache_stats() -> (usize, usize, usize, u64, u64) {

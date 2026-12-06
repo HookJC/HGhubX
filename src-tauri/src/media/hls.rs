@@ -97,8 +97,16 @@ pub async fn load_playlist(url: &str, prefix: &str, preheat: bool) -> Result<Arc
 }
 
 pub(crate) fn rewrite_playlist(url: &str, text: &str, prefix: &str) -> String {
+    // 广告跳过：短剧源站常把「别的域名 + 很短」的 TS 段插在正片里，先摘掉再改写地址。
+    let trimmed = text.trim_start_matches('\u{feff}');
+    let filtered = if crate::download_prefs::ad_skip() {
+        crate::adskip::filter_media_playlist(url, trimmed)
+    } else {
+        None
+    };
+    let text: &str = filtered.as_deref().unwrap_or(trimmed);
     let mut out = String::with_capacity(text.len() + 512);
-    for raw in text.trim_start_matches('\u{feff}').lines() {
+    for raw in text.lines() {
         let line = raw.trim_end();
         if line.is_empty() {
             out.push('\n');

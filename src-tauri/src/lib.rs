@@ -1,7 +1,9 @@
+mod adskip;
 mod api;
 mod apple_proxy;
 mod authors;
 mod cache;
+mod download_prefs;
 mod env;
 mod i18n_packs;
 #[cfg(target_os = "ios")]
@@ -9,6 +11,7 @@ mod ios_layout;
 #[cfg(any(target_os = "ios", test))]
 mod ios_media_http;
 mod lines;
+mod local_download;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux_http;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
@@ -33,6 +36,7 @@ mod playback_log;
 mod proxy;
 mod session;
 mod source;
+mod tray;
 mod updater;
 
 use api::Api;
@@ -225,6 +229,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init());
     let app = builder
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_opener::Builder::new()
                 .open_js_links_on_click(false)
@@ -307,13 +312,21 @@ pub fn run() {
                 cache::bind(&dir);
                 playback_log::bind(&dir);
                 source::bind(&dir);
+                // 本地下载的完成记录（按播放地址去重）落在 <app_data_dir>/downloads.json
+                local_download::bind(&dir);
+                // 同时下载数 / 广告跳过开关：<app_data_dir>/download_prefs.json
+                download_prefs::bind(&dir);
+                // 托盘与「关闭时隐藏到托盘」开关：<app_data_dir>/window_prefs.json
+                tray::bind(&dir);
                 i18n_packs::bind(&dir);
                 let state: tauri::State<Api> = app.state();
                 state.session.bind(dir);
             }
+            tray::init(app.handle())?;
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 playback_log::bind_export_dir(&cache_dir.join("exports"));
                 updater::cleanup_tv_updates(&cache_dir);
+                media::bind_image_disk(cache_dir.join("images"));
             }
             // Linux 的 <video> 由 GStreamer 播放，它只认常规 HTTP scheme；
             // 这里起一个 loopback 代理，前端与 m3u8 改写都指向它（见 linux_http.rs）
@@ -468,6 +481,20 @@ pub fn run() {
             updater::install_desktop_update,
             updater::cancel_desktop_update,
             api::update::open_url,
+            local_download::local_download_start,
+            local_download::local_download_tasks,
+            local_download::local_download_cancel,
+            local_download::local_download_pause,
+            local_download::local_download_resume,
+            local_download::local_download_bulk,
+            local_download::local_download_prefs,
+            local_download::local_download_set_limit,
+            local_download::local_download_set_ad_skip,
+            local_download::local_download_forget,
+            local_download::local_download_reveal,
+            local_download::local_download_open,
+            local_download::local_download_pick_dir,
+            local_download::local_download_check_dir,
             api::platform::set_orientation,
             set_immersive,
             sync_ios_layout,
@@ -548,6 +575,10 @@ pub fn run() {
             i18n_packs::commands::i18n_list_installed,
             i18n_packs::commands::i18n_read_pack,
             i18n_packs::commands::i18n_remove_pack,
+            tray::tray_hide,
+            tray::tray_show,
+            tray::tray_prefs,
+            tray::tray_set_close_to_tray,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

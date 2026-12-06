@@ -6,6 +6,7 @@ import type { Post, TagGroup, TopicCard, TopicDetail, VideoCard } from "../../sh
 import { ACTION_TOAST_SLOT, useStore } from "../../shared/model/store";
 import { MAX_BLOCKED_TAGS, MAX_PINNED_TAGS, MAX_TAG_LENGTH, useContentPreferences } from "../../shared/model/contentPreferences";
 import { AUTO_LOAD_EMPTY_PAGE_LIMIT, useAutoLoadMore } from "../../shared/lib/useAutoLoadMore";
+import { listPageSize } from "../../shared/lib/listPageSize";
 import { Masonry, MediaCard } from "../../shared/ui/cards";
 import { FilteredContent } from "../../shared/ui/FilteredContent";
 import { InplaceSearch, useInplaceSearchShortcut } from "../search/InplaceSearch";
@@ -147,7 +148,7 @@ export function TopicsPage({ onBack, wide }: { onBack: () => void; wide: boolean
         ) : err && !items.length ? (
           <Empty icon={<TopicIcon size={26} />} title={tr("专题加载失败")} sub={err} action={tr("重试")} onAction={load} />
         ) : items.length ? (
-          <div className={`grid gap-3.5 ${wide ? "grid-cols-3 xl:grid-cols-4" : "grid-cols-2"}`}>
+          <div className={`grid gap-3.5 ${wide ? "ios-topic-grid" : "grid-cols-2"}`}>
             {items.map((t, index) => (
               <Button key={t.id} onClick={() => push({ kind: "topic", slug: t.slug, name: t.title })}
                 title={t.title} className="ios-topic-card min-w-0 text-left pressable a-rise">
@@ -632,7 +633,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
   const [metricSort, setMetricSort] = useState<VideoSortMetric>("default");
   const [metricDirection, setMetricDirection] = useState<VideoSortDirection>("desc");
   const [workStatus, setWorkStatus] = useState<WorkStatus>("all");
-  const [metricVisible, setMetricVisible] = useState(20);
+  const [metricVisible, setMetricVisible] = useState(() => listPageSize(20));
   const [allVideosLoaded, setAllVideosLoaded] = useState(false);
   const metricLoaded = useRef(false);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -682,7 +683,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
     setVideoLoading(true);
     setVideoErr("");
     setVideoEmptyStreak(0);
-    setMetricVisible(20);
+    setMetricVisible(listPageSize(20));
     let all: VideoCard[] = [];
     let totalPages = 1;
     let requestedPages = 1;
@@ -816,11 +817,11 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
   const changeMetricSort = (value: VideoSortMetric, direction: VideoSortDirection = "desc") => {
     if (value === metricSort && direction === metricDirection) return;
     if (scrollContainer.current) scrollContainer.current.scrollTop = 0;
-    setMetricVisible(20);
+    setMetricVisible(listPageSize(20));
     if (value === "default") {
       setMetricSort("default");
       setMetricDirection("desc");
-      setMetricVisible(20);
+      setMetricVisible(listPageSize(20));
       if (allVideosLoaded) return;
       metricLoaded.current = false;
       setVideos([]); setLoadedVideoTag(""); setVideoPage(0); setVideoPages(1); setVideoTotal(0);
@@ -837,7 +838,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
   const changeWorkStatus = (value: WorkStatus) => {
     if (value === workStatus) return;
     if (scrollContainer.current) scrollContainer.current.scrollTop = 0;
-    setMetricVisible(20);
+    setMetricVisible(listPageSize(20));
     setWorkStatus(value);
     if (value !== "all" && !allVideosLoaded) void loadAllVideos();
   };
@@ -846,7 +847,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
     busy.current.video = false; busy.current.post = false;
     allVideosLoading.current = false;
     setVideos([]); setPosts([]); setLoadedVideoTag(""); setLoadedPostTag("");
-    setMetricSort("default"); setMetricDirection("desc"); setWorkStatus("all"); setMetricVisible(20); metricLoaded.current = false; setAllVideosLoaded(false);
+    setMetricSort("default"); setMetricDirection("desc"); setWorkStatus("all"); setMetricVisible(listPageSize(20)); metricLoaded.current = false; setAllVideosLoaded(false);
     setVideoPage(0); setPostPage(0); setVideoPages(1); setPostPages(1); setVideoTotal(0); setPostTotal(0);
     setVideoLoading(true); setPostLoading(capabilities.posts); setVideoErr(""); setPostErr("");
     setVideoEmptyStreak(0); setPostEmptyStreak(0);
@@ -867,7 +868,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
     watchKey: `${videoPage}:${videoPages}:${videos.length}:${metricSort}:${metricDirection}:${workStatus}:${metricVisible}:${allVideosLoaded}`,
     onLoadMore: () => {
       if (localPaging) {
-        setMetricVisible(count => Math.min(count + 20, sortedVideos.length));
+        setMetricVisible(count => Math.min(count + listPageSize(20), sortedVideos.length));
       } else {
         void load("video", videoPage + 1);
       }
@@ -956,3 +957,4 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
     </div>
   );
 }
+

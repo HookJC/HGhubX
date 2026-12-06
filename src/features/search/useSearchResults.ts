@@ -4,6 +4,7 @@ import type { Post, VideoCard } from "../../shared/api/types";
 import { useStore } from "../../shared/model/store";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { AUTO_LOAD_EMPTY_PAGE_LIMIT } from "../../shared/lib/useAutoLoadMore";
+import { listPageSize } from "../../shared/lib/listPageSize";
 import { tr } from "../../shared/i18n";
 
 type SearchKind = "video" | "post";
@@ -63,7 +64,7 @@ export function useSearchResults() {
     busy.current = true;
     setLoading(true);
     try {
-      const response = await api.search(next.keyword, next.page, 20, next.kind);
+      const response = await api.search(next.keyword, next.page, listPageSize(20), next.kind);
       if (sequence.current !== seq) return;
       const old = current.current;
       const base = next.page > 1 && old?.keyword === next.keyword && old.kind === next.kind ? old.items : [];

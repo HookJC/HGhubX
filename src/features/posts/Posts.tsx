@@ -16,6 +16,7 @@ import { FilteredContent } from "../../shared/ui/FilteredContent";
 import { TagBlockMenu } from "../../shared/ui/TagBlockMenu";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { usePaginatedList } from "../../shared/lib/usePaginatedList";
+import { listPageSize } from "../../shared/lib/listPageSize";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { CommentsPanel } from "../feed/Panels";
 import { formatPostTime, postCommentCount, postHot } from "./postData";
@@ -72,7 +73,7 @@ export function PostsPage({ onBack, wide }: { onBack: () => void; wide: boolean 
     rootMargin: "240px",
     getId: (item) => item.id,
     request: (next) => selectedRoute
-      ? api.postCategory(selectedRoute, next, 20, "latest")
+      ? api.postCategory(selectedRoute, next, listPageSize(20), "latest")
       : Promise.resolve({ items: [] as Post[], pagination: { page: next, pages: 1, size: 20, total: 0 } }),
   });
   const activeTabIndex = Math.max(0, categories.findIndex((c) => c.route === selectedRoute));

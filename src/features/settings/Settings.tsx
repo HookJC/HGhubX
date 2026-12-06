@@ -27,10 +27,11 @@ import { isAmbientGlowSupported } from "../playback/AmbientGlow";
 import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
+import DownloadLinkSetting from "./DownloadLinkSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
-import { IBack, IBoltF, IBroom, IChevR, ICompress, IClose, IFileText, IFilm, IFilter, IGlobe, IHeart, IHome, IInfo, ILink, ILockF, IMoon, IRefresh, IScan, ISearch, ISettings, IShare, ISpark, ISun, IVol, IVolMute } from "../../shared/ui/icons";
+import { IBack, IBoltF, IBroom, IChevR, ICompress, IClose, IFileText, IFilm, IFilter, IGlobe, IHeart, IHome, IInfo, ILink, ILockF, IMoon, IRefresh, IScan, ISearch, ISettings, IShare, ISpark, ISquare, ISun, IVol, IVolMute } from "../../shared/ui/icons";
 import { tr, useLocaleCatalog } from "../../shared/i18n";
 import LanguageSettings from "./LanguageSettings";
 import { matchSettingGroups, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
@@ -42,7 +43,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
   const localeCatalog = useLocaleCatalog();
   const locale = localeCatalog.locale;
   const hapticLevel = useHapticLevel();
-  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, startupTab, setStartupTab, ambientGlow, setAmbientGlow, skipIntroSecs, skipOutroSecs, hiddenPlaybackButtons, oledGuard, setOledGuard, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, toast, capabilities, activeSource, stack } = useStore();
+  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, startupTab, setStartupTab, ambientGlow, setAmbientGlow, skipIntroSecs, skipOutroSecs, hiddenPlaybackButtons, oledGuard, setOledGuard, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, toast, capabilities, activeSource, stack, closeToTray, setCloseToTray, autoCheckUpdate, setAutoCheckUpdate } = useStore();
   const { preferences: contentPrefs } = useContentPreferences();
   const [scrolled, setScrolled] = useState(false);
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
@@ -374,6 +375,22 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
                 ))}
               </SegmentedControl>
             </div>
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><ISquare size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("关闭时隐藏到托盘")}</div>
+                <div className="text-[12px] text-mut">{tr("点关闭只收进托盘，下载和播放继续跑；真正退出请用托盘菜单「退出」。最小化照常缩到任务栏。")}</div>
+              </div>
+              <Toggle desktop on={closeToTray} onChange={setCloseToTray} label={tr("关闭时隐藏到托盘")} />
+            </div>
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IRefresh size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("自动检查更新")}</div>
+                <div className="text-[12px] text-mut">{tr("关掉后启动和后台都不再查更新，设置里的「检查更新」仍可手动点")}</div>
+              </div>
+              <Toggle desktop on={autoCheckUpdate} onChange={setAutoCheckUpdate} label={tr("自动检查更新")} />
+            </div>
           </>)}
 
           {section("playback", playbackSummary, <>
@@ -411,6 +428,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
               <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("平衡音量")} />
             </div>}
             <SkipIntroOutroSetting />
+            <DownloadLinkSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IMoon size={16} /></span>
               <div className="flex-1 min-w-0">

@@ -277,7 +277,7 @@ pub fn encode_share_code(pkg: &SourcePackage) -> Result<String, String> {
 pub fn decode_package_input(raw: &str) -> Result<SourcePackage, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("请输入视频源口令、JSON 内容或 HTTPS 链接".into());
+        return Err("请输入视频源口令、JSON 内容或 http(s):// 链接".into());
     }
     if trimmed.len() > MAX_SHARE_CODE_BYTES {
         return Err("视频源输入体积超出限制（最大 512 KB）".into());
@@ -306,7 +306,7 @@ pub fn decode_package_input(raw: &str) -> Result<SourcePackage, String> {
         return serde_json::from_str::<SourcePackage>(trimmed)
             .map_err(|e| format!("视频源 JSON 格式无效：{e}"));
     }
-    Err("无法识别的格式：请粘贴 hghubx-src:// 口令、JSON 文本或 https:// 链接".into())
+    Err("无法识别的格式：请粘贴 hghubx-src:// 口令、JSON 文本或 http(s):// 链接".into())
 }
 
 pub fn parse_semver(version: &str) -> Option<(u32, u32, u32)> {
@@ -343,8 +343,8 @@ fn validate_origin_list(label: &str, list: &[String], max: usize) -> Result<(), 
     for raw in list {
         let parsed = crate::network_policy::parse_target(raw)
             .map_err(|e| format!("{label} 包含非法地址（{raw}）：{e}"))?;
-        if parsed.scheme() != "https" {
-            return Err(format!("{label} 必须使用 https:// 地址：{raw}"));
+        if !matches!(parsed.scheme(), "https" | "http") {
+            return Err(format!("{label} 必须使用 http(s):// 地址：{raw}"));
         }
     }
     Ok(())

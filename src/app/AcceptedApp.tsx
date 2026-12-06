@@ -16,6 +16,8 @@ import { Modal, ToastHost } from "../shared/ui/ui";
 import ErrorBoundary from "../shared/ui/ErrorBoundary";
 import QuickLanguageBar from "../shared/ui/QuickLanguageBar";
 import { initAutoLine } from "../shared/network/autoLine";
+import GateTitleBar from "./shell/GateTitleBar";
+import ResizeHandles from "./shell/ResizeHandles";
 
 const Settings = lazy(() => import("../features/settings/Settings"));
 const SourceOnboarding = lazy(() => import("./startup/SourceOnboarding"));
@@ -209,14 +211,18 @@ function LazyUpdateDialogHost() {
 
 function SourceGate() {
   useLocale();
-  const { sourceState, activeSource, refreshSourceState, oledGuard } = useStore();
+  const { sourceState, activeSource, refreshSourceState, oledGuard, autoCheckUpdate } = useStore();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wide, setWide] = useState(() => window.innerWidth >= 860);
   const updateDialogOpen = useAppUpdateDialog() !== null;
   const [pendingDeepLink] = usePendingDeepLink();
   const [pendingSourceFile] = usePendingSourceFile();
 
-  useEffect(() => watchUpdateChecks(checkAppUpdateInBackground), []);
+  // 设置里关掉「自动检查更新」后，启动与后台轮询都停，只保留手动检查。
+  useEffect(() => {
+    if (!autoCheckUpdate) return;
+    return watchUpdateChecks(checkAppUpdateInBackground);
+  }, [autoCheckUpdate]);
 
   useEffect(() => {
     const onResize = () => setWide(window.innerWidth >= 860);
@@ -282,34 +288,38 @@ function SourceGate() {
   return (
     <>
       {showPreSource ? (
-        <div className={`fixed inset-0 bg-bg plat-${platform}`} style={preSourceShellStyle()}>
-          {!readyForApp && (
-            <div
-              className={`absolute inset-0 ${settingsOpen ? "ios-layer-hidden" : ""}`}
-              aria-hidden={settingsOpen || undefined}
-              inert={settingsOpen || undefined}
-            >
-              <Suspense fallback={null}>
-                <SourceOnboarding
-                  state={sourceState}
-                  onChanged={refreshSourceState}
-                  onOpenSettings={() => setSettingsOpen(true)}
-                />
-              </Suspense>
-            </div>
-          )}
-          {settingsOpen && (
-            <div ref={settingsLayerRef} className="absolute inset-0 bg-bg z-10">
-              <Suspense fallback={null}>
-                <Settings wide={wide} onBack={closePreSourceSettings} />
-              </Suspense>
-            </div>
-          )}
+        <div className={`fixed inset-0 flex flex-col bg-canvas win-root plat-${platform}`} style={preSourceShellStyle()}>
+          {!isMobile && <GateTitleBar />}
+          <div className="relative flex-1 min-h-0">
+            {!readyForApp && (
+              <div
+                className={`absolute inset-0 ${settingsOpen ? "ios-layer-hidden" : ""}`}
+                aria-hidden={settingsOpen || undefined}
+                inert={settingsOpen || undefined}
+              >
+                <Suspense fallback={null}>
+                  <SourceOnboarding
+                    state={sourceState}
+                    onChanged={refreshSourceState}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                  />
+                </Suspense>
+              </div>
+            )}
+            {settingsOpen && (
+              <div ref={settingsLayerRef} className="absolute inset-0 bg-bg z-10">
+                <Suspense fallback={null}>
+                  <Settings wide={wide} onBack={closePreSourceSettings} />
+                </Suspense>
+              </div>
+            )}
+          </div>
           <QuickLanguageBar
             surface="launch"
             suppressed={settingsOpen || updateDialogOpen || Boolean(pendingDeepLink || pendingSourceFile)}
           />
           <ToastHost />
+          {!isMobile && (platform === "windows" || platform === "linux") && <ResizeHandles />}
         </div>
       ) : (
         <ErrorBoundary name="app-shell" edition="standard">

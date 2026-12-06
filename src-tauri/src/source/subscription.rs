@@ -313,7 +313,8 @@ pub(crate) fn parse_subscription(
     }
 
     let total_count = raw_entries.len() + skipped_unsupported;
-    let mut skipped_http = 0usize;
+    // http:// 站点现在同样可以导入，`skipped_http` 仅为兼容前端字段保留。
+    let skipped_http = 0usize;
     let mut seen_apis = HashSet::new();
     let mut used_ids = HashSet::new();
     let mut items = Vec::new();
@@ -329,8 +330,8 @@ pub(crate) fn parse_subscription(
                 continue;
             }
         };
-        if parsed.scheme() != "https" {
-            skipped_http += 1;
+        if !matches!(parsed.scheme(), "https" | "http") {
+            skipped_unsupported += 1;
             continue;
         }
         let canonical = canonical_api_url(&parsed);
@@ -352,16 +353,11 @@ pub(crate) fn parse_subscription(
     }
 
     if items.is_empty() {
-        if format == "tvbox_maccms" && skipped_unsupported > 0 && skipped_http == 0 {
+        if format == "tvbox_maccms" && skipped_unsupported > 0 {
             return Err(
                 "该配置仅包含 TVBox JAR/扩展爬虫源（不支持跨平台沙箱），仅支持标准苹果 CMS（MacCMS）JSON 接口"
                     .into(),
             );
-        }
-        if skipped_http > 0 {
-            return Err(format!(
-                "订阅清单中没有可用的 HTTPS 站点（已跳过 {skipped_http} 个非 HTTPS 站点）"
-            ));
         }
         return Err("订阅清单中没有可导入的苹果 CMS（MacCMS）站点".into());
     }
@@ -489,15 +485,13 @@ pub(crate) async fn probe_maccms_channels(api: &str, origin: &str) -> Option<Sou
 }
 
 enum ProbeStreamCandidate {
-    HttpsHls(String),
-    HttpsMp4(String),
-    InsecureOnly,
+    Hls(String),
+    Mp4(String),
     None,
 }
 
 fn classify_probe_stream(list: &[Value]) -> ProbeStreamCandidate {
     let mut mp4: Option<String> = None;
-    let mut saw_http_only = false;
     for item in list.iter().take(5) {
         let Some(play_url) = item.get("vod_play_url").and_then(Value::as_str) else {
             continue;
@@ -520,15 +514,11 @@ fn classify_probe_stream(list: &[Value]) -> ProbeStreamCandidate {
                 if !is_hls && !is_mp4 {
                     continue;
                 }
-                if lower.starts_with("http://") {
-                    saw_http_only = true;
-                    continue;
-                }
-                if !lower.starts_with("https://") {
+                if !lower.starts_with("https://") && !lower.starts_with("http://") {
                     continue;
                 }
                 if is_hls {
-                    return ProbeStreamCandidate::HttpsHls(normalized);
+                    return ProbeStreamCandidate::Hls(normalized);
                 }
                 if mp4.is_none() {
                     mp4 = Some(normalized);
@@ -537,9 +527,7 @@ fn classify_probe_stream(list: &[Value]) -> ProbeStreamCandidate {
         }
     }
     if let Some(url) = mp4 {
-        ProbeStreamCandidate::HttpsMp4(url)
-    } else if saw_http_only {
-        ProbeStreamCandidate::InsecureOnly
+        ProbeStreamCandidate::Mp4(url)
     } else {
         ProbeStreamCandidate::None
     }
@@ -582,7 +570,7 @@ pub(crate) async fn probe_maccms_site(id: String, api: &str) -> SubscriptionProb
         reason: Some(reason),
     };
     let parsed = match crate::network_policy::parse_target(api.trim()) {
-        Ok(u) if u.scheme() == "https" => u,
+        Ok(u) if matches!(u.scheme(), "https" | "http") => u,
         Ok(_) => return fail("仅支持 HTTPS".into()),
         Err(_) => return fail("地址无效".into()),
     };
@@ -623,7 +611,7 @@ pub(crate) async fn probe_maccms_site(id: String, api: &str) -> SubscriptionProb
     let mut media_headers = HashMap::new();
     media_headers.insert("Accept".into(), "*/*".into());
     match classify_probe_stream(list) {
-        ProbeStreamCandidate::HttpsHls(stream_url) => {
+        ProbeStreamCandidate::Hls(stream_url) => {
             let mresp = match host_http_request(
                 "GET",
                 &stream_url,
@@ -650,7 +638,7 @@ pub(crate) async fn probe_maccms_site(id: String, api: &str) -> SubscriptionProb
                 return fail("清单格式无效".into());
             }
         }
-        ProbeStreamCandidate::HttpsMp4(stream_url) => {
+        ProbeStreamCandidate::Mp4(stream_url) => {
             let head = host_http_request("HEAD", &stream_url, &media_headers, None, None, 16 * 1024, 4).await;
             let mstatus = match head {
                 Ok(r) => r.get("status").and_then(Value::as_u64).unwrap_or(0),
@@ -673,7 +661,6 @@ pub(crate) async fn probe_maccms_site(id: String, api: &str) -> SubscriptionProb
                 return fail(format!("片源异常 ({final_status})"));
             }
         }
-        ProbeStreamCandidate::InsecureOnly => return fail("片源非 HTTPS".into()),
         ProbeStreamCandidate::None => return fail("无直链片源".into()),
     }
 
@@ -1015,8 +1002,8 @@ pub(crate) fn build_maccms_package(
     catalog: Option<SourceCatalogConfig>,
 ) -> Result<SourcePackage, String> {
     let parsed = crate::network_policy::parse_target(site.api.trim())?;
-    if parsed.scheme() != "https" {
-        return Err(format!("站点必须使用 https:// 地址：{}", site.api));
+    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+        return Err(format!("站点必须使用 http(s):// 地址：{}", site.api));
     }
     let canonical = canonical_api_url(&parsed);
     let host = parsed
@@ -1148,12 +1135,14 @@ mod tests {
             .expect("detected as subscription");
 
         assert_eq!(preview.format, "api_site");
-        assert_eq!(preview.items.len(), 2);
-        assert_eq!(preview.skipped_http_count, 1);
+        // http:// 站点现在与 https 站点一样导入，只有内网/回环站点被过滤。
+        assert_eq!(preview.items.len(), 3);
+        assert_eq!(preview.skipped_http_count, 0);
         assert_eq!(preview.skipped_unsupported_count, 1);
 
         let ids: HashSet<_> = preview.items.iter().map(|i| i.id.as_str()).collect();
-        assert_eq!(ids.len(), 2, "same-host distinct paths must get unique IDs");
+        assert_eq!(ids.len(), 3, "same-host distinct paths must get unique IDs");
+        assert!(preview.items.iter().any(|i| i.origin == "http://plain.example.com"));
         assert!(preview.items.iter().all(|i| !i.name.contains('<') && !i.name.contains('>')));
         assert!(preview.items.iter().any(|i| i.installed));
     }
@@ -1311,3 +1300,5 @@ mod tests {
         assert_eq!(short_probe_error("DNS 解析失败", ""), "DNS 失败");
     }
 }
+
+    

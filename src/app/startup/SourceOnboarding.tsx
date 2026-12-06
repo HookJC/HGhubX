@@ -157,7 +157,7 @@ export default function SourceOnboarding({
   };
 
   return (
-    <div className="fixed inset-0 bg-bg flex flex-col overflow-y-auto">
+    <div className="absolute inset-0 bg-bg flex flex-col overflow-y-auto">
       <div className="shrink-0 flex items-center justify-between px-4 py-3" style={{ paddingTop: "calc(var(--sat, 0px) + 12px)" }}>
         <div className="flex items-center gap-2">
           <Logo size={24} />

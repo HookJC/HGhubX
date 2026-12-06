@@ -322,6 +322,36 @@ export const api = {
   cancelDesktopUpdate: (attemptId: number) => invoke<boolean>("cancel_desktop_update", { attemptId }),
   openUrl: (url: string) => call<void>("open_url", { url }),
 
+  /* 本地下载：走 Rust 侧同一套网络栈，HLS 分片自动合并；多任务、按播放地址去重 */
+  localDownload: (args: {
+    id: string;
+    url: string;
+    dir: string;
+    fileName: string;
+    title?: string | null;
+    onProgress: Channel<LocalDownloadProgress>;
+  }) => invoke<LocalDownloadTask>("local_download_start", args),
+  localDownloadTasks: () => call<LocalDownloadTask[]>("local_download_tasks"),
+  cancelLocalDownload: (id: string) => invoke<boolean>("local_download_cancel", { id }),
+  pauseLocalDownload: (id: string) => invoke<boolean>("local_download_pause", { id }),
+  resumeLocalDownload: (id: string) => invoke<boolean>("local_download_resume", { id }),
+  bulkLocalDownload: (action: LocalDownloadBulkAction, ids: string[]) =>
+    invoke<{ affected: number }>("local_download_bulk", { action, ids }),
+  localDownloadPrefs: () => call<LocalDownloadPrefs>("local_download_prefs"),
+  setLocalDownloadLimit: (limit: number) => invoke<LocalDownloadPrefs>("local_download_set_limit", { limit }),
+  setLocalAdSkip: (on: boolean) => invoke<LocalDownloadPrefs>("local_download_set_ad_skip", { on }),
+  forgetLocalDownload: (id: string) => invoke<boolean>("local_download_forget", { id }),
+  revealLocalDownload: (id: string) => call<void>("local_download_reveal", { id }),
+  openLocalDownload: (id: string) => call<void>("local_download_open", { id }),
+  pickLocalDownloadDir: (current?: string) => invoke<string | null>("local_download_pick_dir", { current: current ?? null }),
+  checkLocalDownloadDir: (dir: string) => call<{ ok: boolean; reason?: string; message?: string }>("local_download_check_dir", { dir }),
+
+  /* 托盘：最小化/关闭隐藏到托盘，托盘菜单显示与退出 */
+  trayHide: () => invoke<boolean>("tray_hide"),
+  trayShow: () => invoke<boolean>("tray_show"),
+  trayPrefs: () => call<{ closeToTray: boolean }>("tray_prefs"),
+  setCloseToTray: (enabled: boolean) => invoke<{ closeToTray: boolean }>("tray_set_close_to_tray", { enabled }),
+
   /* 官方语言包：仅拉取官方 Release 目录与下载校验，不开放任意第三方 URL / 文件导入 */
   i18nFetchRegistry: (forceRefresh = false) =>
     call<I18nRegistrySnapshot>("i18n_fetch_registry", { forceRefresh }),
@@ -346,6 +376,52 @@ export type DesktopUpdateProgress = {
   phase: "connecting" | "downloading" | "verifying" | "installing" | "ready";
   percent: number | null;
 };
+
+/** 本地下载进度：HLS 用分片计数算百分比，直链用字节数。 */
+export type LocalDownloadProgress = {
+  taskId: string;
+  phase: "queued" | "preparing" | "downloading" | "paused" | "remuxing" | "done" | "error" | "canceled";
+  percent: number | null;
+  segments: number;
+  totalSegments: number;
+  downloaded: number;
+  elapsedMs: number;
+  file?: string;
+  error?: string;
+};
+
+/** 一条下载任务（「下载」页轮询 `local_download_tasks` 得到）。 */
+export type LocalDownloadTask = {
+  id: string;
+  /** 播放地址，同时作为去重用的唯一键 */
+  url: string;
+  title: string;
+  dir: string;
+  phase: "queued" | "preparing" | "downloading" | "paused" | "remuxing" | "done" | "error" | "canceled";
+  /** 任务被用户暂停（暂停中仍算未结束） */
+  paused: boolean;
+  percent: number | null;
+  downloaded: number;
+  segments: number;
+  totalSegments: number;
+  path: string | null;
+  error: string | null;
+  finished: boolean;
+  startedMs: number;
+  elapsedMs: number;
+  /** 当前下载速度（B/s），暂停/排队/结束时为 0 */
+  bytesPerSec: number;
+};
+
+/** 下载中心配置：同时下载数 + 自动跳过广告。 */
+export type LocalDownloadPrefs = {
+  limit: number;
+  adSkip: boolean;
+  minLimit: number;
+  maxLimit: number;
+};
+
+export type LocalDownloadBulkAction = "pause" | "resume" | "cancel" | "remove" | "removeWithFile";
 
 export type UpdateInfo = {
   /** 当前平台对应的安装包；没有就是这次 release 没给本平台出包 */

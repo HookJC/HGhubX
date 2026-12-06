@@ -294,7 +294,7 @@ pub async fn source_import_subscription(
         join_set.spawn(async move {
             let _permit = permit_sem.acquire_owned().await.ok();
             let catalog = match crate::network_policy::parse_target(site.api.trim()) {
-                Ok(parsed) if parsed.scheme() == "https" => {
+                Ok(parsed) if matches!(parsed.scheme(), "https" | "http") => {
                     let origin = parsed.origin().ascii_serialization();
                     probe_maccms_channels(site.api.trim(), &origin).await
                 }

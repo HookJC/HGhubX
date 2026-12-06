@@ -152,24 +152,21 @@ input,textarea,[contenteditable="true"] { caret-color:var(--p-accent); }
 .ios-page>.shrink-0:not(.ios-subpage-header),
 .ios-page>.ios-subpage-header>.ios-subpage-bar,
 .ios-page>.ios-subpage-header>.ios-subpage-inner {
-  width:100%; max-width:960px; margin-left:auto; margin-right:auto;
+  width:100%; max-width:100%; margin-left:auto; margin-right:auto;
   padding-left:calc(var(--ios-page-inset) + var(--sal,0px));
   padding-right:calc(var(--ios-page-inset) + var(--sar,0px));
 }
-@supports (width:clamp(720px, 92cqi, 960px)) {
-  .ios-page>.scroll-y,
-  .ios-page>.shrink-0:not(.ios-subpage-header),
-  .ios-page>.ios-subpage-header>.ios-subpage-bar,
-  .ios-page>.ios-subpage-header>.ios-subpage-inner { max-width:clamp(720px, 92cqi, 960px); }
-}
-.ios-page.is-rank-page>.scroll-y,
-.ios-page.is-rank-page>.shrink-0:not(.ios-subpage-header),
-.ios-page.is-rank-page>.ios-subpage-header>.ios-subpage-inner {
-  max-width:min(clamp(720px, 92cqi, 960px), 780px);
+
+/* 内容列一律铺满：只留 --ios-page-inset 那点边距。之前锁在 960px 居中，
+   小窗口还原时滚动条会跑到屏幕中间，看着很怪。 */
+@media (min-width:1600px) {
+  .ios-page.is-post-detail-page>.scroll-y,
+  .ios-page.is-post-detail-page>.ios-subpage-header>.ios-subpage-bar { max-width:min(92cqi, 1300px); }
 }
 .ios-page.is-post-detail-page>.scroll-y,
 .ios-page.is-post-detail-page>.ios-subpage-header>.ios-subpage-bar {
-  max-width:min(clamp(720px, 92cqi, 960px), 880px);
+  max-width:min(100%, 880px);
+  margin-left:auto; margin-right:auto;
 }
 .plat-android .ios-tab-active .ios-page>.scroll-y,
 .plat-harmony .ios-tab-active .ios-page>.scroll-y,
@@ -248,6 +245,14 @@ input,textarea,[contenteditable="true"] { caret-color:var(--p-accent); }
 .win-sidebar.is-compact { width:80px; }
 .win-sidebar-inner { padding:10px 12px 14px; gap:14px; }
 .win-nav-symbol { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; flex-shrink:0; }
+/* 侧栏「下载」角标：正在跑的任务数 */
+.win-nav-badge {
+  position: absolute; top: -5px; right: -7px;
+  min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 999px; background: var(--p-accent); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 15px; text-align: center;
+  pointer-events: none;
+}
 .win-source-pill { min-height:42px; border-radius:999px; font-size:13.5px; box-shadow:0 2px 8px rgb(0 0 0 / .03); }
 .ios-source-pill.ios-button { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:min(180px,46vw); min-height:36px; padding:6px 11px; border:1px solid var(--ios-edge); border-radius:999px; background:var(--p-s1); color:var(--p-on); font-size:12.5px; font-weight:600; line-height:1.25; box-shadow:var(--control-shadow); }
 .ios-source-pill.ios-button:hover { background:var(--p-s2); }
@@ -944,3 +949,77 @@ html.theme-transitioning .ios-mobile-nav .hg-glass {
   font-size: 11px;
   font-weight: 600;
 }
+
+/* 设置 → 播放 → 下载按钮：与其它设置行同样的左对齐三列布局，展开后编辑器占满整行。 */
+.ios-settings-row.ios-download-row { display:grid; grid-template-columns:36px minmax(0,1fr) auto; align-items:center; column-gap:12px; }
+.ios-download-editor { grid-column:1/-1; width:100%; margin-top:12px; }
+
+/* 设置 → 播放 → 下载按钮：两个下载方式各自成块，块内左对齐，与相邻设置行一致 */
+.ios-download-editor { display: flex; flex-direction: column; gap: 14px; }
+.ios-download-block {
+  display: flex; flex-direction: column;
+  padding: 14px; border-radius: 16px;
+  background: var(--p-fill, rgb(255 255 255 / .05));
+}
+.ios-download-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ios-download-dir-row { display: flex; align-items: center; gap: 10px; }
+.ios-download-dir-row .ios-input { flex: 1; }
+.ios-download-actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+
+/* 「下载」页：任务卡片 */
+.ios-dl-card { border: 1px solid color-mix(in srgb, var(--ios-edge) 72%, transparent); }
+.ios-dl-icon {
+  width: 34px; height: 34px; border-radius: 11px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--p-fill, rgb(255 255 255 / .06)); color: var(--p-mut);
+}
+.ios-dl-icon.is-done { background: color-mix(in srgb, var(--p-accent) 18%, transparent); color: var(--p-accent); }
+.ios-dl-badge {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  background: rgb(255 255 255 / .07); color: var(--p-mut);
+}
+.ios-dl-badge.done { background: color-mix(in srgb, var(--p-accent) 20%, transparent); color: var(--p-accent); }
+.ios-dl-badge.error { background: rgb(255 92 92 / .16); color: #ff8585; }
+.ios-dl-badge.downloading, .ios-dl-badge.preparing, .ios-dl-badge.remuxing { background: rgb(255 255 255 / .1); color: var(--p-on); }
+.ios-dl-bar { position: relative; height: 4px; border-radius: 999px; overflow: hidden; background: rgb(255 255 255 / .1); }
+.ios-dl-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--p-accent); transition: width .3s ease; }
+.ios-dl-bar.is-indeterminate > span { animation: ios-dl-pulse 1.2s ease-in-out infinite; }
+.ios-dl-bar.is-idle > span { background: var(--p-mut); }
+@keyframes ios-dl-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.ios-dl-action {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border-radius: 10px;
+  font-size: 12.5px; font-weight: 600;
+  background: var(--p-fill, rgb(255 255 255 / .06)); color: var(--p-on);
+}
+.ios-dl-action-quiet { color: var(--p-mut); background: transparent; }
+.ios-dl-action:hover { background: rgb(255 255 255 / .12); }
+.ios-dl-action-danger { color: #ff8585; background: rgb(255 92 92 / .12); }
+.ios-dl-action-danger:hover { background: rgb(255 92 92 / .2); }
+.ios-dl-badge.paused { background: rgb(255 214 102 / .16); color: #ffd666; }
+/* 「下载中」用紧凑版：标题和操作同一行，细进度条，数值一行，卡片高度大约减半 */
+.ios-dl-card.is-compact { padding: 9px 11px; }
+.ios-dl-card.is-compact .ios-dl-check { margin-top: 0; width: 18px; height: 18px; }
+.ios-dl-icon-sm { width: 26px; height: 26px; border-radius: 9px; }
+.ios-dl-action-sm { height: 26px; padding: 0 9px; gap: 4px; font-size: 11.5px; border-radius: 8px; }
+.ios-dl-bar.is-thin { height: 3px; }
+.ios-dl-card.is-selected { border-color: color-mix(in srgb, var(--p-accent) 55%, transparent); background: color-mix(in srgb, var(--p-accent) 8%, var(--ios-s1, transparent)); }
+.ios-dl-check {
+  width: 20px; height: 20px; border-radius: 999px; margin-top: 7px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid rgb(255 255 255 / .25); color: #fff;
+}
+.ios-dl-check.is-on { background: var(--p-accent); border-color: var(--p-accent); }
+.ios-dl-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 16px 10px;
+}
+.ios-dl-confirm {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; margin-bottom: 2px; border-radius: 14px;
+  border: 1px solid rgb(255 92 92 / .35);
+  background: rgb(255 92 92 / .1);
+}
+
+/* 宽窗口的专题/卡片网格：列数跟着宽度长，最大化时不再固定 3–4 列 */
+.ios-topic-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); align-items:start; }

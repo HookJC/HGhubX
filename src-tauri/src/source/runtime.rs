@@ -147,8 +147,10 @@ pub(crate) async fn host_http_request(
     }
 
     let mut current = crate::network_policy::parse_target(raw_url)?;
-    if current.scheme() != "https" && crate::network_policy::strict_security() {
-        return Err("严格模式下仅允许 https:// 请求".into());
+    // 允许明文 http:// 视频源（部分自建/采集站只有 http）。协议族在此限定，
+    // 内网、回环与保留地址仍由 network_policy 拦截；严格模式下仍禁止 https → http 降级。
+    if !matches!(current.scheme(), "https" | "http") {
+        return Err("仅允许 http(s):// 请求".into());
     }
     if let Some(origins) = allowed_origins {
         if !origin_allowed(&current, origins) {
@@ -159,7 +161,6 @@ pub(crate) async fn host_http_request(
         }
     }
 
-    let strict = crate::network_policy::strict_security();
     let is_idempotent = matches!(method_upper.as_str(), "GET" | "HEAD");
     let timeout = Duration::from_secs(timeout_secs.clamp(2, 20));
     for hop in 0..=MAX_REDIRECTS {
@@ -167,8 +168,8 @@ pub(crate) async fn host_http_request(
             .host_str()
             .ok_or_else(|| "URL 缺少主机名".to_string())?
             .to_string();
-        if current.scheme() != "https" && strict {
-            return Err("严格模式下仅允许 https:// 请求".into());
+        if !matches!(current.scheme(), "https" | "http") {
+            return Err("仅允许 http(s):// 请求".into());
         }
         let proxy_active = crate::net::proxy_active(&current);
         let use_public_dns = !proxy_active && crate::net::prefers_public_dns(&host);
@@ -970,3 +971,83 @@ async fn invoke_source_in_scope(
     .await
     .map_err(|e| format!("视频源沙箱线程异常：{e}"))?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// http:// 视频源必须能真正取到内容：以前这里会以「严格模式下仅允许 https://」直接拒绝。
+    #[tokio::test]
+    async fn plain_http_source_is_fetched() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let body = r#"{"code":1,"list":[]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.shutdown().await;
+            }
+        });
+
+        // 回环地址只在非严格模式下放行，本用例临时关闭严格模式并在结束后恢复。
+        let dir = std::env::temp_dir().join(format!(
+            "hghubx-http-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::network_policy::bind_security(&dir);
+        let previous = crate::network_policy::strict_security();
+        crate::network_policy::set_strict_security(false).unwrap();
+
+        let resp = host_http_request(
+            "GET",
+            &format!("http://127.0.0.1:{port}/sub.json"),
+            &HashMap::new(),
+            None,
+            None,
+            64 * 1024,
+            5,
+        )
+        .await;
+
+        crate::network_policy::set_strict_security(previous).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let resp = resp.expect("http:// 请求应成功");
+        assert_eq!(resp.get("status").and_then(Value::as_u64), Some(200));
+        assert!(resp
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .contains("\"code\""));
+    }
+}
+
+    #[tokio::test]
+    #[ignore = "需要外网：验证真实的 http:// 采集站可以取到数据"]
+    async fn live_plain_http_maccms_endpoint_responds() {
+        let resp = host_http_request(
+            "GET",
+            "http://api.ffzyapi.com/api.php/provide/vod?ac=videolist&pg=1",
+            &HashMap::new(),
+            None,
+            None,
+            4 * 1024 * 1024,
+            20,
+        )
+        .await
+        .expect("http:// 请求应成功");
+        assert_eq!(resp.get("status").and_then(Value::as_u64), Some(200));
+        let text = resp.get("text").and_then(Value::as_str).unwrap_or("");
+        assert!(text.contains("\"vod_"), "应返回 MacCMS JSON");
+    }

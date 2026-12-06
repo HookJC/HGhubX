@@ -2,21 +2,23 @@ import { Button } from "../../shared/ui/ios/controls";
 import { useEffect, useId, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore, type Tab } from "../../shared/model/store";
-import { APP_VERSION } from "../../shared/api/api";
+import { APP_VERSION, api } from "../../shared/api/api";
 import { Avatar } from "../../shared/ui/ui";
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import {
-  IClose, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar,
+  IClose, IDownload, IGrid, IGridF, IHome, IHomeF, IMinus, IMoon, IRestore, ISearch, ISettings, ISidebar,
   ISquare, ISun, ITrophy, IUser, IUserF, Logo,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
+import { useSyncExternalStore } from "react";
+import { runningDownloadCount, subscribeDownloadTasks } from "../../shared/lib/localDownload";
 import { useLongPress } from "../../shared/ui/hooks/useLongPress";
 
 const appWindow = () => getCurrentWindow();
 
 export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { theme, setTheme, setTab, platform, theater, setTheater, capabilities } = useStore();
+  const { theme, setTheme, setTab, platform, theater, setTheater, capabilities, closeToTray } = useStore();
   const [maxed, setMaxed] = useState(false);
   /* macOS 原生全屏：红绿灯被系统隐藏，标题栏左侧 84px 让位要收回（见 index.css） */
   const [nativeFs, setNativeFs] = useState(false);
@@ -62,7 +64,10 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
           <Button aria-label={maxed ? tr("还原") : tr("最大化")} onClick={() => appWindow().toggleMaximize().catch(() => {})}>
             {maxed ? <IRestore size={14} strokeWidth={1.5} /> : <ISquare size={14} strokeWidth={1.5} />}
           </Button>
-          <Button className="win-close" aria-label={tr("关闭")} onClick={() => appWindow().close().catch(() => {})}><IClose size={16} strokeWidth={1.5} /></Button>
+          <Button className="win-close" aria-label={closeToTray ? tr("关闭（隐藏到托盘）") : tr("关闭")}
+            onClick={() => { if (closeToTray) void api.trayHide().catch(() => appWindow().close().catch(() => {})); else appWindow().close().catch(() => {}); }}>
+            <IClose size={16} strokeWidth={1.5} />
+          </Button>
         </div>
       )}
     </header>
@@ -72,6 +77,7 @@ export function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; o
 export function DesktopRail({ collapsed, onOpenSourceSwitcher }: { collapsed: boolean; onOpenSourceSwitcher?: () => void }) {
   const updateDescription = useId();
   const { tab, setTab, user, setLoginOpen, openRootPage, platform, stack, capabilities, activeSource } = useStore();
+  const runningDownloads = useSyncExternalStore(subscribeDownloadTasks, runningDownloadCount, runningDownloadCount);
   const homeLongPress = useLongPress({
     enabled: Boolean(onOpenSourceSwitcher),
     onLongPress: () => onOpenSourceSwitcher?.(),
@@ -80,8 +86,8 @@ export function DesktopRail({ collapsed, onOpenSourceSwitcher }: { collapsed: bo
   });
   /* 从侧栏进入的栈页（排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
   const root = stack[0];
-  const railPage: "ranks" | "settings" | null =
-    root?.kind === "settings" ? "settings" : root?.kind === "ranks" ? "ranks" : null;
+  const railPage: "ranks" | "settings" | "downloads" | null =
+    root?.kind === "settings" ? "settings" : root?.kind === "ranks" ? "ranks" : root?.kind === "downloads" ? "downloads" : null;
   const onTab = (key: Tab | "search") => !stack.length && tab === key;
   const onOriginTab = (key: Tab | "search") => stack.length > 0 && railPage === null && tab === key;
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
@@ -134,6 +140,15 @@ export function DesktopRail({ collapsed, onOpenSourceSwitcher }: { collapsed: bo
               <span className="win-nav-copy">{tr("排行榜")}</span>
             </Button>
           )}
+          <Button aria-label={tr("下载")} className={`win-nav-item ${railPage === "downloads" ? "is-selected" : ""}`}
+            aria-current={railPage === "downloads" ? "page" : undefined}
+            onClick={() => { if (railPage !== "downloads" || stack.length > 1) openRootPage({ kind: "downloads" }); }}>
+            <span className="win-nav-symbol relative">
+              <IDownload size={21} strokeWidth={1.7} />
+              {runningDownloads > 0 && <span className="win-nav-badge" aria-hidden="true">{runningDownloads > 99 ? "99+" : runningDownloads}</span>}
+            </span>
+            <span className="win-nav-copy">{tr("下载")}</span>
+          </Button>
           <Button aria-label={tr("设置")} aria-describedby={updateDescription} className={`win-nav-item ${railPage === "settings" ? "is-selected" : ""}`}
             aria-current={railPage === "settings" ? "page" : undefined}
             onClick={() => { if (railPage !== "settings" || stack.length > 1) openRootPage({ kind: "settings" }); }}>
