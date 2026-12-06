@@ -451,14 +451,14 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     onError?.(mediaErrorMessage(videoRef.current?.error ?? null));
   };
 
-  // 后端在改写播放列表时摘掉了广告分片，这里只负责弹一句提示。
+  // 后端在改写播放列表时摘掉了广告分片，播放一开始就提示一句，让人知道中途会跳过。
   useEffect(() => {
     if (!active) return;
     let disposed = false;
     let unlisten: (() => void) | null = null;
     void listen("hg:ad-skipped", () => {
       if (disposed) return;
-      store?.toast(tr("已为您智能跳过广告"), "info", "playback-ad");
+      store?.toast(tr("检测到视频有广告，将为您智能跳过"), "info", "playback-ad");
     })
       .then(fn => { if (disposed) fn(); else unlisten = fn; })
       .catch(() => { /* 事件通道不可用时不提示，播放不受影响 */ });

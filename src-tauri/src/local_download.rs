@@ -555,6 +555,27 @@ fn drop_ad_segments(segments: Vec<Segment>) -> (Vec<Segment>, usize) {
     (kept, dropped)
 }
 
+/// 有些站把 TS 分片套一层 JPEG 头（`indexxxx.jpeg`，内容是 jpeg 头 + 纯 TS）。
+/// 网页播放器会自己跳过头部，下载这边得对齐到第一个 TS 同步字节，否则拼出来的是坏流。
+fn strip_image_wrapper(bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.len() < 188 * 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return bytes;
+    }
+    let limit = bytes.len().saturating_sub(188 * 3).min(8192);
+    for offset in 1..limit {
+        if bytes[offset] == 0x47
+            && bytes[offset + 188] == 0x47
+            && bytes[offset + 376] == 0x47
+            && bytes[offset + 564] == 0x47
+        {
+            let body = &bytes[offset..];
+            let aligned = body.len() - body.len() % 188;
+            return body[..aligned].to_vec();
+        }
+    }
+    bytes
+}
+
 /* ───────────────────────── 解密 ───────────────────────── */
 
 fn aes128_cbc_decrypt(key: &[u8], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>, String> {
@@ -790,6 +811,7 @@ async fn fetch_segments(
                 }
                 None => bytes,
             };
+            let bytes = strip_image_wrapper(bytes);
             writer.write_all(&bytes).map_err(|err| format!("写入失败：{err}"))?;
             written += bytes.len() as u64;
         }
@@ -1348,5 +1370,48 @@ pub fn local_download_check_dir(dir: String) -> Result<Value, String> {
             Ok(json!({ "ok": true, "path": path.to_string_lossy() }))
         }
         Err(err) => Ok(json!({ "ok": false, "reason": "unwritable", "message": err.to_string() })),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::strip_image_wrapper;
+
+    fn ts_packet() -> Vec<u8> {
+        let mut packet = vec![0u8; 188];
+        packet[0] = 0x47;
+        packet[1] = 0x40;
+        packet
+    }
+
+    fn wrapped(header: &[u8], packets: usize) -> Vec<u8> {
+        let mut out = header.to_vec();
+        for _ in 0..packets {
+            out.extend_from_slice(&ts_packet());
+        }
+        out
+    }
+
+    #[test]
+    fn strips_jpeg_header_before_ts_payload() {
+        let header = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01];
+        let data = wrapped(&header, 20);
+        let body = strip_image_wrapper(data);
+        assert_eq!(body.len(), 20 * 188);
+        assert_eq!(body[0], 0x47);
+    }
+
+    #[test]
+    fn keeps_plain_ts_untouched() {
+        let data = wrapped(&[], 20);
+        let body = strip_image_wrapper(data.clone());
+        assert_eq!(body.len(), data.len());
+        assert_eq!(body[0], 0x47);
+    }
+
+    #[test]
+    fn keeps_jpeg_without_ts_payload() {
+        let data = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0x33, 0x44];
+        let body = strip_image_wrapper(data.clone());
+        assert_eq!(body, data);
     }
 }

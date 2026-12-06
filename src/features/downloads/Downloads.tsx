@@ -106,6 +106,10 @@ function TaskCard({ task, selectMode, selected, confirming, onToggle, onAct, onC
         {speed && <span className="shrink-0 text-[11.5px] tabular-nums" style={{ color: "var(--p-accent)" }}>{speed}</span>}
         <span className={`shrink-0 text-[11.5px] tabular-nums ${active && paused ? "text-[#ffd666]" : "text-mut"}`}
           title={task.error ?? undefined}>{status}</span>
+        {task.phase === "error" && task.error && (
+          <span className="hidden min-[700px]:block shrink min-w-0 max-w-[280px] truncate text-[11px] text-dim"
+            title={task.error}>{task.error}</span>
+        )}
         <span className="shrink-0 text-[11.5px] text-dim tabular-nums">
           {fmtSize(task.downloaded)}
           {(segments || (!active && task.elapsedMs > 1500)) && (
