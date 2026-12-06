@@ -43,7 +43,7 @@ function isPlayableUrl(url: string): boolean {
  * 直链交给首页的 CustomPlayView，由它用正式播放器（hls.js + 本地代理）放，
  * 所以防盗链/分片请求都跟站内视频走同一条链路。
  */
-export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
+export default function PlayUrlPage({ onBack, wide = false }: { onBack: () => void; wide?: boolean }) {
   const { setCustomPlay, setTab, toast } = useStore();
   const [url, setUrl] = useState("");
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -67,73 +67,88 @@ export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
     writeRecent(list);
   };
 
-  return <div className="ios-page absolute inset-0 bg-bg flex flex-col">
+  const twoColumn = wide;
+  return <div className="ios-page ios-settings-page absolute inset-0 bg-bg flex flex-col">
     <div className="ios-subpage-header shrink-0">
       <div className="ios-subpage-bar">
         <Button onClick={onBack} aria-label={tr("返回")} className="ios-nav-btn"><IBack size={20} /></Button>
         <h1 className="text-[17px] font-bold text-on">{tr("播放")}</h1>
       </div>
     </div>
-    <div className="ios-page-body flex-1 min-h-0 scroll-y pt-3 pb-8">
-      <div className="mx-auto w-full max-w-[760px] px-4">
+    <div className="ios-page-body flex-1 min-h-0 scroll-y pt-3 pb-10">
+      <div className={`grid items-start gap-3 ${twoColumn ? "min-[1020px]:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]" : ""}`}>
         <section className="ios-settings-section">
-          <div className="ios-settings-row is-open">
-            <span className="ios-setting-icon" aria-hidden="true"><ILink size={16} /></span>
-            <div className="min-w-0">
-              <div className="text-[14px] text-on">{tr("播放地址")}</div>
-              <div className="text-[12px] text-mut">{tr("填 m3u8（或 mp4）直链，点播放后转到首页全屏播放这个地址")}</div>
+          <div className="ios-setting-group ios-settings-frame" data-open="true">
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon" aria-hidden="true"><ILink size={16} /></span>
+              <div className="min-w-0">
+                <div className="text-[14px] text-on">{tr("播放地址")}</div>
+                <div className="text-[12px] text-mut">{tr("填 m3u8（或 mp4）直链，回车或点按钮转到首页全屏播放")}</div>
+              </div>
+            </div>
+            <div className="ios-settings-panel">
+              <div className="ios-settings-fields">
+                <div className="ios-settings-row flex-wrap" style={{ gap: 10 }}>
+                  <Input
+                    value={url}
+                    onChange={(e) => { setUrl(e.target.value); if (error) setError(""); }}
+                    placeholder="https://example.com/hls/index.m3u8"
+                    aria-label={tr("播放地址")}
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    className="w-full"
+                    onKeyDown={(e) => { if (e.key === "Enter") play(url); }}
+                    data-playurl-input=""
+                  />
+                  <div className="flex w-full flex-wrap items-center gap-2">
+                    <Button variant="primary"
+                      className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-(--r-ctl) px-5 text-[14px] font-semibold"
+                      onClick={() => play(url)}>
+                      <IPlayF size={15} />{tr("在首页播放")}
+                    </Button>
+                    <Button variant="secondary"
+                      className="inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-(--r-ctl) px-5 text-[13px]"
+                      onClick={() => { setUrl(""); setError(""); }} disabled={!url && !error}>
+                      {tr("清空")}
+                    </Button>
+                  </div>
+                  {error && <div role="alert" className="w-full text-[12px] text-red-400">{error}</div>}
+                </div>
+              </div>
             </div>
           </div>
-          <div className="ios-settings-fields">
-            <div className="ios-settings-row flex-wrap" style={{ gap: 10 }}>
-              <Input
-                value={url}
-                onChange={(e) => { setUrl(e.target.value); if (error) setError(""); }}
-                placeholder="https://example.com/hls/index.m3u8"
-                aria-label={tr("播放地址")}
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                className="w-full"
-                onKeyDown={(e) => { if (e.key === "Enter") play(url); }}
-                data-playurl-input=""
-              />
-              <div className="flex w-full items-center gap-2">
-                <Button variant="primary" className="min-h-10 px-5 text-[14px] font-semibold" onClick={() => play(url)}>
-                  <IPlayF size={15} className="mr-1" />{tr("在首页播放")}
-                </Button>
-                <Button variant="secondary" className="min-h-10 px-4 text-[13px]" onClick={() => { setUrl(""); setError(""); }} disabled={!url && !error}>
-                  {tr("清空")}
-                </Button>
+          <p className="mt-2 px-1 text-[12px] leading-relaxed text-mut">
+            {tr("地址只在本机播放，不会上传；播放走和站内视频相同的链路（本地代理、缓存时长、超时配置都生效），首页左上角「返回」可退回推荐。")}
+          </p>
+        </section>
+
+        <section className="ios-settings-section">
+          <div className="ios-setting-group ios-settings-frame" data-open="true">
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon" aria-hidden="true"><IPlayF size={16} /></span>
+              <div className="min-w-0">
+                <div className="text-[14px] text-on">{tr("最近播放")}</div>
+                <div className="text-[12px] text-mut">{tr("点一行填回输入框，最多留 {0} 条", String(RECENT_MAX))}</div>
               </div>
-              {error && <div role="alert" className="w-full text-[12px] text-red-400">{error}</div>}
+            </div>
+            <div className="ios-settings-panel">
+              <div className="ios-settings-fields">
+                {recent.length === 0 && <div className="ios-settings-row">
+                  <div className="text-[13px] text-mut">{tr("还没有记录，播放过的地址会留在这里")}</div>
+                </div>}
+                {recent.map(item => <div key={item} className="ios-settings-row" data-playurl-recent="">
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { setUrl(item); setError(""); }}>
+                    <div className="truncate text-[13px] text-on">{item}</div>
+                  </button>
+                  <Button aria-label={tr("删除这条记录")} className="ios-icon-button shrink-0" onClick={() => removeRecent(item)}>
+                    <ITrash size={15} />
+                  </Button>
+                </div>)}
+              </div>
             </div>
           </div>
         </section>
-
-        <p className="mt-3 px-1 text-[12px] leading-relaxed text-mut">
-          {tr("地址只在本机播放，不会上传；播放走和站内视频相同的链路（本地代理、缓存时长、超时配置都生效），首页左上角「返回」可退回推荐。")}
-        </p>
-
-        {recent.length > 0 && <section className="ios-settings-section mt-4">
-          <div className="ios-settings-row">
-            <span className="ios-setting-icon" aria-hidden="true"><IPlayF size={16} /></span>
-            <div className="min-w-0">
-              <div className="text-[14px] text-on">{tr("最近播放")}</div>
-              <div className="text-[12px] text-mut">{tr("点一行直接填回输入框，最多留 {0} 条", String(RECENT_MAX))}</div>
-            </div>
-          </div>
-          <div className="ios-settings-fields">
-            {recent.map(item => <div key={item} className="ios-settings-row" data-playurl-recent="">
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { setUrl(item); setError(""); }}>
-                <div className="truncate text-[13px] text-on">{item}</div>
-              </button>
-              <Button aria-label={tr("删除这条记录")} className="ios-icon-button shrink-0" onClick={() => removeRecent(item)}>
-                <ITrash size={15} />
-              </Button>
-            </div>)}
-          </div>
-        </section>}
       </div>
     </div>
   </div>;
