@@ -203,27 +203,52 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
   /**
-   * 搜索命中的行数。分组级关键词只用来圈定大方向，真正隐藏哪些行交给下面这个
-   * 逐行过滤：直接看渲染出来的文本，自定义组件（下载按钮、超时配置…）也能被命中，
-   * 不会出现「搜到了组名、组里却全是无关项」的观感。
+   * 搜索命中的行数。
+   *
+   * 只按「配置名」匹配，不看描述：描述里顺带出现的词（比如某个开关的说明里提到“下载”）
+   * 不该把整行搜出来。配置名取的是行内第一个带文字的元素——行的结构统一是
+   * 「图标 → 标题 → 描述 → 右侧控件」，所以第一个有文字的就是标题，右侧控件里的
+   * 按钮、开关、步进器一律跳过。分组名命中也算命中（搜“存储”能整组出现）。
    */
   const [searchHits, setSearchHits] = useState(0);
   useLayoutEffect(() => {
     const root = contentRef.current;
     if (!root) return;
     const tokens = normalizedSearch.toLowerCase().split(/\s+/).filter(Boolean);
+
+    /** 行内第一个「直接含文字」的元素，即配置名。 */
+    const titleOf = (element: HTMLElement): string => {
+      for (const node of Array.from(element.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = (node.textContent ?? "").trim();
+          if (text) return text;
+        }
+      }
+      for (const child of Array.from(element.children) as HTMLElement[]) {
+        if (child.classList.contains("ios-setting-icon")) continue;
+        if (child.matches("button, input, select, textarea")) continue;
+        const text = titleOf(child);
+        if (text) return text;
+      }
+      return "";
+    };
+
     let hits = 0;
     root.querySelectorAll<HTMLElement>('section[id^="settings-"]').forEach((sectionEl) => {
       const fields = sectionEl.querySelector<HTMLElement>(".ios-settings-fields");
       if (!fields) return;
+      const groupTitle = (sectionEl.querySelector(".ios-settings-trigger .ios-settings-title")?.textContent ?? "")
+        .trim()
+        .toLowerCase();
+      const groupMatched = tokens.length > 0 && tokens.every((token) => groupTitle.includes(token));
       let sectionHits = 0;
       for (const child of Array.from(fields.children) as HTMLElement[]) {
         if (tokens.length === 0) {
           child.hidden = false;
           continue;
         }
-        const text = (child.textContent ?? "").toLowerCase();
-        const matched = tokens.every((token) => text.includes(token));
+        const title = titleOf(child).toLowerCase();
+        const matched = groupMatched || tokens.every((token) => title.includes(token));
         child.hidden = !matched;
         if (matched) sectionHits += 1;
       }
