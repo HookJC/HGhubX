@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Empty } from "../../shared/ui/ui";
 import { IBack, ICheck, IDownload, IFolder, IPauseF, IPlayF, IRefresh, ITrash } from "../../shared/ui/icons";
@@ -235,6 +235,19 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
 
   const allSelected = visible.length > 0 && picked.length === visible.length;
   const doneWithFile = picked.filter((task) => !!task.path).length;
+  /** 确认条挂在哪一条上面；-1 表示要删的条目不在当前渲染范围内。 */
+  const confirmAt = confirmIds ? shown.findIndex((task) => confirmIds.includes(task.id)) : -1;
+  const confirmBar = confirmIds ? (
+    <div className="ios-dl-confirm">
+      <span className="flex-1 text-[12.5px] text-on">
+        {tr("将删除 {0} 个任务记录并清除文件，无法恢复。", confirmIds.length)}
+      </span>
+      <Button className="ios-dl-action" onClick={() => setConfirmIds(null)}>{tr("取消")}</Button>
+      <Button className="ios-dl-action ios-dl-action-danger" onClick={() => void act("removeWithFile", confirmIds)}>
+        {tr("删除文件")}
+      </Button>
+    </div>
+  ) : null;
 
   return <div className="ios-page absolute inset-0 bg-bg flex flex-col">
     <div className="ios-subpage-header shrink-0" style={{ paddingTop: "var(--sat, 0px)" }}>
@@ -313,31 +326,26 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
         )
       ) : (
         <div className={`flex flex-col gap-2.5 ${wide ? "max-w-4xl" : ""}`}>
-          {confirmIds && (
-            <div className="ios-dl-confirm">
-              <span className="flex-1 text-[12.5px] text-on">
-                {tr("将删除 {0} 个任务记录并清除文件，无法恢复。", confirmIds.length)}
-              </span>
-              <Button className="ios-dl-action" onClick={() => setConfirmIds(null)}>{tr("取消")}</Button>
-              <Button className="ios-dl-action ios-dl-action-danger" onClick={() => void act("removeWithFile", confirmIds)}>
-                {tr("删除文件")}
-              </Button>
-            </div>
-          )}
           {tab === "active" && running > 0 && (
             <div className="text-[12px] text-mut px-1">
               {tr("同时最多 {0} 个任务并行，其余排队；可在「设置 → 下载按钮」里调整。", prefs.limit)}
             </div>
           )}
-          {shown.map((task) => (
-            <TaskCard key={task.id} task={task} selectMode={selectMode}
-              selected={selected.includes(task.id)}
-              onToggle={() => toggleSelect(task.id)}
-              onAct={(action) => void act(action, [task.id])}
-              onClearFile={() => setConfirmIds([task.id])}
-              onPlay={() => void openFile(task.id, "play")}
-              onOpen={() => void openFile(task.id, "reveal")} />
+          {shown.map((task, index) => (
+            <Fragment key={task.id}>
+              {/* 确认条贴着本项显示：列表长了也不用滚回顶部 */}
+              {index === confirmAt && confirmBar}
+              <TaskCard task={task} selectMode={selectMode}
+                selected={selected.includes(task.id)}
+                onToggle={() => toggleSelect(task.id)}
+                onAct={(action) => void act(action, [task.id])}
+                onClearFile={() => setConfirmIds([task.id])}
+                onPlay={() => void openFile(task.id, "play")}
+                onOpen={() => void openFile(task.id, "reveal")} />
+            </Fragment>
           ))}
+          {/* 兜底：要删的那条被分页挡在外面时，确认条回到列表顶部 */}
+          {confirmIds && confirmAt < 0 && confirmBar}
           {visible.length > shown.length && (
             <Button className="ios-dl-action self-center mt-1"
               onClick={() => setShownCount((count) => count + PAGE_SIZE)}>
