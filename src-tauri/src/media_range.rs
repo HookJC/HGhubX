@@ -193,8 +193,12 @@ const MAX_RANGE_CHUNK_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RANGE_RESPONSE_BYTES: usize = MAX_RANGE_CHUNK_BYTES + 64 * 1024;
 /// Ceiling when an upstream ignores `Range` and replies with a full `200 OK`.
 const MAX_FULL_FALLBACK_BYTES: usize = 64 * 1024 * 1024;
-/// Keep total fetch+retry wall-clock strictly below Android wry's 30s channel timeout.
-const WALL_DEADLINE_SECS: u64 = 22;
+/// 连接 + 首字节的上限：5 秒内连不上就换线路重试。
+const CONNECT_TIMEOUT_SECS: u64 = 5;
+/// 正文逐块空闲上限：连续 30 秒没有新字节才判超时。
+const IDLE_BODY_TIMEOUT_SECS: u64 = 30;
+/// 总预算：给「首字节 5s + 正文两次 30s 空闲」留出重试空间。
+const WALL_DEADLINE_SECS: u64 = 60;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct UpstreamRange {
@@ -387,7 +391,7 @@ async fn send_range_attempt(
                 })?;
             let mut request = http
                 .get(target.clone())
-                .timeout(timeout)
+                .timeout(Duration::from_secs(WALL_DEADLINE_SECS))
                 .header(reqwest::header::RANGE, range_header)
                 .header(reqwest::header::ACCEPT_ENCODING, "identity");
             if let Some(value) = referer {
@@ -434,7 +438,7 @@ async fn fetch_range_once(
     if remaining < Duration::from_secs(2) {
         return Err(RangeError::Retryable("请求超时".into()));
     }
-    let attempt_timeout = remaining.min(Duration::from_secs(11));
+    let attempt_timeout = remaining.min(Duration::from_secs(CONNECT_TIMEOUT_SECS));
     let base_origin = base();
     let initial_target = url::Url::parse(url).ok();
     let referer = crate::media_referer::initial_referer(&base_origin, initial_target.as_ref());
@@ -460,7 +464,7 @@ async fn fetch_range_once(
         }
         let retry_remaining = deadline.saturating_duration_since(Instant::now());
         if retry_remaining >= Duration::from_secs(2) {
-            let retry_timeout = retry_remaining.min(Duration::from_secs(11));
+            let retry_timeout = retry_remaining.min(Duration::from_secs(CONNECT_TIMEOUT_SECS));
             let retry_resp =
                 send_range_attempt(url, &req_range.header, None, public_dns, retry_timeout).await?;
             if retry_resp.status().is_success() {
@@ -512,7 +516,14 @@ async fn fetch_range_once(
             .saturating_duration_since(Instant::now())
             .max(Duration::from_secs(2));
         tokio::time::timeout(body_budget, async {
-            while let Some(chunk) = resp.chunk().await.map_err(|e| RangeError::Retryable(err_text(&e)))? {
+            while let Some(chunk) = tokio::time::timeout(
+                Duration::from_secs(IDLE_BODY_TIMEOUT_SECS),
+                resp.chunk(),
+            )
+            .await
+            .map_err(|_| RangeError::Retryable("请求超时".into()))?
+            .map_err(|e| RangeError::Retryable(err_text(&e)))?
+            {
                 if bytes.len() + chunk.len() > MAX_RANGE_RESPONSE_BYTES {
                     return Err(RangeError::Fatal("上游分片响应超出安全上限".into()));
                 }
@@ -556,7 +567,14 @@ async fn fetch_range_once(
             .saturating_duration_since(Instant::now())
             .max(Duration::from_secs(2));
         tokio::time::timeout(body_budget, async {
-            while let Some(chunk) = resp.chunk().await.map_err(|e| RangeError::Retryable(err_text(&e)))? {
+            while let Some(chunk) = tokio::time::timeout(
+                Duration::from_secs(IDLE_BODY_TIMEOUT_SECS),
+                resp.chunk(),
+            )
+            .await
+            .map_err(|_| RangeError::Retryable("请求超时".into()))?
+            .map_err(|e| RangeError::Retryable(err_text(&e)))?
+            {
                 if bytes.len() + chunk.len() > MAX_FULL_FALLBACK_BYTES {
                     return Err(RangeError::Fatal("媒体文件过大且上游不支持 Range 分段读取".into()));
                 }

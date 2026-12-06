@@ -136,7 +136,7 @@ pub(crate) async fn get_with_fallback(
         );
         let retry_remaining = deadline.saturating_duration_since(Instant::now());
         if retry_remaining >= Duration::from_secs(2) {
-            let retry_timeout = retry_remaining.min(Duration::from_secs(11));
+            let retry_timeout = retry_remaining.min(timeout);
             let retry_resp =
                 crate::net::get_with_dns(url, retry_timeout, None, None, public_dns).await?;
             if retry_resp.status().is_success() {
