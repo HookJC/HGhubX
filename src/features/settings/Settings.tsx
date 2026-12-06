@@ -27,6 +27,7 @@ import { isAmbientGlowSupported } from "../playback/AmbientGlow";
 import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
+import SkipAdSetting from "./SkipAdSetting";
 import DownloadLinkSetting from "./DownloadLinkSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
@@ -428,6 +429,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
               <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("平衡音量")} />
             </div>}
             <SkipIntroOutroSetting />
+            <SkipAdSetting />
             <DownloadLinkSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IMoon size={16} /></span>

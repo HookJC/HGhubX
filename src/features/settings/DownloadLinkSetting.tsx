@@ -7,7 +7,7 @@ import { api } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { isUsableDownloadTemplate } from "../../shared/lib/downloadLink";
 import {
-  getDownloadPrefs, setAdSkip, setDownloadLimit, subscribeDownloadPrefs,
+  getDownloadPrefs, setDownloadLimit, subscribeDownloadPrefs,
 } from "../../shared/lib/localDownload";
 
 /**
@@ -150,7 +150,7 @@ export default function DownloadLinkSetting() {
         <div className="ios-download-block-head">
           <div className="min-w-0">
             <div className="text-[13px] text-on">{tr("下载中心")}</div>
-            <div className="text-[12px] text-mut">{tr("同时下载数与广告过滤")}</div>
+            <div className="text-[12px] text-mut">{tr("同时下载数")}</div>
           </div>
         </div>
         <div className="flex items-center justify-between gap-3 mt-3">
@@ -168,12 +168,11 @@ export default function DownloadLinkSetting() {
         </div>
         <div className="flex items-center justify-between gap-3 mt-4">
           <div className="min-w-0">
-            <div className="text-[13px] text-on">{tr("自动识别广告跳过")}</div>
+            <div className="text-[13px] text-on">{tr("智能跳过广告")}</div>
             <div className="text-[12px] text-mut leading-relaxed">
-              {tr("播放和下载时跳过「来自别的域名、单段时长很短」的 TS 分片；不确定的流不会动。")}
+              {tr("开关在「播放 → 智能跳过广告」，播放和下载共用同一个设置。")}
             </div>
           </div>
-          <Toggle desktop on={prefs.adSkip} onChange={(on) => { void setAdSkip(on); }} label={tr("自动识别广告跳过")} />
         </div>
       </section>
     </div>}

@@ -61,6 +61,8 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("优先高清"),
       N_("跳过片头"),
       N_("跳过片尾"),
+      N_("智能跳过广告"),
+      N_("广告"),
       N_("OLED 防烧屏"),
       N_("闲置时自动隐藏控件"),
       N_("淡化透明度"),
