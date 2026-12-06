@@ -9,14 +9,32 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// 同时下载任务数的默认值。
 pub const DEFAULT_LIMIT: usize = 5;
 pub const MIN_LIMIT: usize = 1;
 pub const MAX_LIMIT: usize = 16;
 
+/// 连接超时（秒）：DNS 解析 + TCP/TLS 建连 + 等首字节。
+pub const DEFAULT_CONNECT_TIMEOUT_SECS: usize = 5;
+pub const MIN_CONNECT_TIMEOUT_SECS: usize = 1;
+pub const MAX_CONNECT_TIMEOUT_SECS: usize = 30;
+/// 中断时间（秒）：正文连续这么久没有新字节才判超时，慢但在推进的连接不打断。
+pub const DEFAULT_IDLE_TIMEOUT_SECS: usize = 30;
+pub const MIN_IDLE_TIMEOUT_SECS: usize = 5;
+pub const MAX_IDLE_TIMEOUT_SECS: usize = 120;
+/// 完成时间（秒）：一个分片从发起到收完的总预算，含重试。
+/// 没有它，1 B/s 这种「一直有数据」的连接永远不触发空闲超时，会一直占着并发槽。
+pub const DEFAULT_WALL_TIMEOUT_SECS: usize = 60;
+pub const MIN_WALL_TIMEOUT_SECS: usize = 10;
+pub const MAX_WALL_TIMEOUT_SECS: usize = 300;
+
 static LIMIT: AtomicUsize = AtomicUsize::new(DEFAULT_LIMIT);
 static AD_SKIP: AtomicBool = AtomicBool::new(true);
+static CONNECT_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_CONNECT_TIMEOUT_SECS);
+static IDLE_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_IDLE_TIMEOUT_SECS);
+static WALL_TIMEOUT_SECS: AtomicUsize = AtomicUsize::new(DEFAULT_WALL_TIMEOUT_SECS);
 static FILE: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
 
 pub fn limit() -> usize {
@@ -46,7 +64,67 @@ pub fn snapshot() -> Value {
         "adSkip": ad_skip(),
         "minLimit": MIN_LIMIT,
         "maxLimit": MAX_LIMIT,
+        "connectTimeout": connect_timeout_secs(),
+        "idleTimeout": idle_timeout_secs(),
+        "minConnectTimeout": MIN_CONNECT_TIMEOUT_SECS,
+        "maxConnectTimeout": MAX_CONNECT_TIMEOUT_SECS,
+        "minIdleTimeout": MIN_IDLE_TIMEOUT_SECS,
+        "maxIdleTimeout": MAX_IDLE_TIMEOUT_SECS,
+        "wallTimeout": wall_timeout_secs(),
+        "minWallTimeout": MIN_WALL_TIMEOUT_SECS,
+        "maxWallTimeout": MAX_WALL_TIMEOUT_SECS,
     })
+}
+
+/* ───────────────────────── 超时配置 ───────────────────────── */
+
+pub fn connect_timeout_secs() -> usize {
+    CONNECT_TIMEOUT_SECS
+        .load(Ordering::Acquire)
+        .clamp(MIN_CONNECT_TIMEOUT_SECS, MAX_CONNECT_TIMEOUT_SECS)
+}
+
+pub fn idle_timeout_secs() -> usize {
+    IDLE_TIMEOUT_SECS
+        .load(Ordering::Acquire)
+        .clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS)
+}
+
+pub fn wall_timeout_secs() -> usize {
+    WALL_TIMEOUT_SECS
+        .load(Ordering::Acquire)
+        .clamp(MIN_WALL_TIMEOUT_SECS, MAX_WALL_TIMEOUT_SECS)
+}
+
+pub fn connect_timeout() -> Duration {
+    Duration::from_secs(connect_timeout_secs() as u64)
+}
+
+pub fn idle_timeout() -> Duration {
+    Duration::from_secs(idle_timeout_secs() as u64)
+}
+
+/// 一个分片（含重试）的总预算。用户可配，默认 60 秒；
+/// 至少留「连接 + 2 秒」，否则连一次建连都放不进去。
+pub fn wall_deadline() -> Duration {
+    let secs = wall_timeout_secs().max(connect_timeout_secs() + 2);
+    Duration::from_secs(secs as u64)
+}
+
+pub fn set_timeouts(connect_secs: usize, idle_secs: usize, wall_secs: usize) {
+    CONNECT_TIMEOUT_SECS.store(
+        connect_secs.clamp(MIN_CONNECT_TIMEOUT_SECS, MAX_CONNECT_TIMEOUT_SECS),
+        Ordering::Release,
+    );
+    IDLE_TIMEOUT_SECS.store(
+        idle_secs.clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS),
+        Ordering::Release,
+    );
+    WALL_TIMEOUT_SECS.store(
+        wall_secs.clamp(MIN_WALL_TIMEOUT_SECS, MAX_WALL_TIMEOUT_SECS),
+        Ordering::Release,
+    );
+    save();
 }
 
 /// 启动时绑定配置文件并载入上次的选择；文件不存在就按默认值写一份。
@@ -61,6 +139,24 @@ pub fn bind(app_data_dir: &Path) {
     if let Some(on) = parsed.get("adSkip").and_then(Value::as_bool) {
         AD_SKIP.store(on, Ordering::Release);
     }
+    if let Some(secs) = parsed.get("connectTimeout").and_then(Value::as_u64) {
+        CONNECT_TIMEOUT_SECS.store(
+            (secs as usize).clamp(MIN_CONNECT_TIMEOUT_SECS, MAX_CONNECT_TIMEOUT_SECS),
+            Ordering::Release,
+        );
+    }
+    if let Some(secs) = parsed.get("idleTimeout").and_then(Value::as_u64) {
+        IDLE_TIMEOUT_SECS.store(
+            (secs as usize).clamp(MIN_IDLE_TIMEOUT_SECS, MAX_IDLE_TIMEOUT_SECS),
+            Ordering::Release,
+        );
+    }
+    if let Some(secs) = parsed.get("wallTimeout").and_then(Value::as_u64) {
+        WALL_TIMEOUT_SECS.store(
+            (secs as usize).clamp(MIN_WALL_TIMEOUT_SECS, MAX_WALL_TIMEOUT_SECS),
+            Ordering::Release,
+        );
+    }
 }
 
 fn save() {
@@ -69,7 +165,14 @@ fn save() {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let payload = json!({ "version": 1, "limit": limit(), "adSkip": ad_skip() });
+    let payload = json!({
+        "version": 2,
+        "limit": limit(),
+        "adSkip": ad_skip(),
+        "connectTimeout": connect_timeout_secs(),
+        "idleTimeout": idle_timeout_secs(),
+        "wallTimeout": wall_timeout_secs(),
+    });
     if let Ok(text) = serde_json::to_vec_pretty(&payload) {
         let _ = std::fs::write(&path, text);
     }

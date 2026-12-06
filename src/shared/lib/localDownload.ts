@@ -138,7 +138,12 @@ export async function openDownload(id: string) {
 
 /* ───────────────────────── 下载中心配置 ───────────────────────── */
 
-let prefs: LocalDownloadPrefs = { limit: 5, adSkip: true, minLimit: 1, maxLimit: 16 };
+let prefs: LocalDownloadPrefs = {
+  limit: 5, adSkip: true, minLimit: 1, maxLimit: 16,
+  connectTimeout: 5, idleTimeout: 30, wallTimeout: 60,
+  minConnectTimeout: 1, maxConnectTimeout: 30, minIdleTimeout: 5, maxIdleTimeout: 120,
+  minWallTimeout: 10, maxWallTimeout: 300,
+};
 const prefListeners = new Set<() => void>();
 let prefsLoaded = false;
 
@@ -174,6 +179,13 @@ export async function setDownloadLimit(limit: number) {
 
 export async function setAdSkip(on: boolean) {
   const next = await api.setLocalAdSkip(on).catch(() => null);
+  if (next) setPrefs(next);
+  return prefs;
+}
+
+/** 超时配置：连接时间、中断时间（正文空闲）、完成时间（单分片总预算）。下一次请求立刻生效，不用重启。 */
+export async function setTimeouts(connect: number, idle: number, wall: number) {
+  const next = await api.setLocalTimeouts(connect, idle, wall).catch(() => null);
   if (next) setPrefs(next);
   return prefs;
 }

@@ -10,8 +10,6 @@ use std::time::{Duration, Instant};
 
 /// 正文逐块读取的空闲上限：超过这么久没有新字节就判死（只用于封面这类小图）。
 const IDLE_CHUNK_TIMEOUT: Duration = Duration::from_secs(6);
-/// 分片 / 直链正文的空闲上限：连续 30 秒没有新字节才判超时，慢速但在推进的连接不打断。
-const IDLE_SEGMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) fn retryable_error(error: &str) -> bool {
     if error == "401" {
@@ -88,9 +86,11 @@ pub async fn fetch_image_bytes(url: &str) -> Result<(Option<String>, Vec<u8>), S
 }
 
 pub async fn fetch_bytes_with_url(url: &str) -> Result<(String, Option<String>, Vec<u8>), String> {
-    // 分片 / 直链：连接与首字节 5s 内必须响应，正文只在「连续 30s 没有新字节」时才判超时，
-    // 慢但一直在出数据的连接可以一直读完。
-    fetch_bytes_budgeted(url, Duration::from_secs(60), Duration::from_secs(5), Some(IDLE_SEGMENT_TIMEOUT)).await
+    // 分片 / 直链：连接与首字节按「设置 → 超时配置 → 连接超时」判死（默认 5s），
+    // 正文只在「连续下载超时（默认 30s）没有新字节」时才判超时，慢但一直在出数据的连接可以读完。
+    let connect = crate::download_prefs::connect_timeout();
+    let idle = crate::download_prefs::idle_timeout();
+    fetch_bytes_budgeted(url, crate::download_prefs::wall_deadline(), connect, Some(idle)).await
 }
 
 async fn fetch_bytes_budgeted(

@@ -193,12 +193,19 @@ const MAX_RANGE_CHUNK_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RANGE_RESPONSE_BYTES: usize = MAX_RANGE_CHUNK_BYTES + 64 * 1024;
 /// Ceiling when an upstream ignores `Range` and replies with a full `200 OK`.
 const MAX_FULL_FALLBACK_BYTES: usize = 64 * 1024 * 1024;
-/// 连接 + 首字节的上限：5 秒内连不上就换线路重试。
-const CONNECT_TIMEOUT_SECS: u64 = 5;
-/// 正文逐块空闲上限：连续 30 秒没有新字节才判超时。
-const IDLE_BODY_TIMEOUT_SECS: u64 = 30;
-/// 总预算：给「首字节 5s + 正文两次 30s 空闲」留出重试空间。
-const WALL_DEADLINE_SECS: u64 = 60;
+/// 连接 + 首字节的上限、正文逐块空闲上限、总预算都读「设置 → 超时配置」，
+/// 这里只保留取值入口，改配置后下一次请求立刻生效（不用重启）。
+fn connect_timeout() -> Duration {
+    crate::download_prefs::connect_timeout()
+}
+
+fn idle_body_timeout() -> Duration {
+    crate::download_prefs::idle_timeout()
+}
+
+fn wall_deadline() -> Duration {
+    crate::download_prefs::wall_deadline()
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct UpstreamRange {
@@ -391,7 +398,7 @@ async fn send_range_attempt(
                 })?;
             let mut request = http
                 .get(target.clone())
-                .timeout(Duration::from_secs(WALL_DEADLINE_SECS))
+                .timeout(wall_deadline())
                 .header(reqwest::header::RANGE, range_header)
                 .header(reqwest::header::ACCEPT_ENCODING, "identity");
             if let Some(value) = referer {
@@ -438,7 +445,7 @@ async fn fetch_range_once(
     if remaining < Duration::from_secs(2) {
         return Err(RangeError::Retryable("请求超时".into()));
     }
-    let attempt_timeout = remaining.min(Duration::from_secs(CONNECT_TIMEOUT_SECS));
+    let attempt_timeout = remaining.min(connect_timeout());
     let base_origin = base();
     let initial_target = url::Url::parse(url).ok();
     let referer = crate::media_referer::initial_referer(&base_origin, initial_target.as_ref());
@@ -464,7 +471,7 @@ async fn fetch_range_once(
         }
         let retry_remaining = deadline.saturating_duration_since(Instant::now());
         if retry_remaining >= Duration::from_secs(2) {
-            let retry_timeout = retry_remaining.min(Duration::from_secs(CONNECT_TIMEOUT_SECS));
+            let retry_timeout = retry_remaining.min(connect_timeout());
             let retry_resp =
                 send_range_attempt(url, &req_range.header, None, public_dns, retry_timeout).await?;
             if retry_resp.status().is_success() {
@@ -517,7 +524,7 @@ async fn fetch_range_once(
             .max(Duration::from_secs(2));
         tokio::time::timeout(body_budget, async {
             while let Some(chunk) = tokio::time::timeout(
-                Duration::from_secs(IDLE_BODY_TIMEOUT_SECS),
+                idle_body_timeout(),
                 resp.chunk(),
             )
             .await
@@ -568,7 +575,7 @@ async fn fetch_range_once(
             .max(Duration::from_secs(2));
         tokio::time::timeout(body_budget, async {
             while let Some(chunk) = tokio::time::timeout(
-                Duration::from_secs(IDLE_BODY_TIMEOUT_SECS),
+                idle_body_timeout(),
                 resp.chunk(),
             )
             .await
@@ -631,7 +638,7 @@ async fn try_range(url: &str, range: Option<&str>, origin: &str) -> Option<Respo
         .unwrap_or("")
         .to_string();
     let public_dns = AtomicBool::new(prefers_public_dns(&host));
-    let deadline = Instant::now() + Duration::from_secs(WALL_DEADLINE_SECS);
+    let deadline = Instant::now() + wall_deadline();
 
     let mut last_err = String::from("network error");
     for attempt in 0u32..3 {

@@ -491,6 +491,7 @@ pub fn run() {
             local_download::local_download_prefs,
             local_download::local_download_set_limit,
             local_download::local_download_set_ad_skip,
+            local_download::local_download_set_timeouts,
             local_download::local_download_forget,
             local_download::local_download_reveal,
             local_download::local_download_open,

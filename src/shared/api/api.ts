@@ -340,6 +340,8 @@ export const api = {
   localDownloadPrefs: () => call<LocalDownloadPrefs>("local_download_prefs"),
   setLocalDownloadLimit: (limit: number) => invoke<LocalDownloadPrefs>("local_download_set_limit", { limit }),
   setLocalAdSkip: (on: boolean) => invoke<LocalDownloadPrefs>("local_download_set_ad_skip", { on }),
+  setLocalTimeouts: (connect: number, idle: number, wall: number) =>
+    invoke<LocalDownloadPrefs>("local_download_set_timeouts", { connect, idle, wall }),
   forgetLocalDownload: (id: string) => invoke<boolean>("local_download_forget", { id }),
   revealLocalDownload: (id: string) => call<void>("local_download_reveal", { id }),
   openLocalDownload: (id: string) => call<void>("local_download_open", { id }),
@@ -413,12 +415,24 @@ export type LocalDownloadTask = {
   bytesPerSec: number;
 };
 
-/** 下载中心配置：同时下载数 + 自动跳过广告。 */
+/** 下载中心配置：同时下载数 + 自动跳过广告 + 超时配置。 */
 export type LocalDownloadPrefs = {
   limit: number;
   adSkip: boolean;
   minLimit: number;
   maxLimit: number;
+  /** 连接超时（秒）：DNS + 建连 + 等首字节 */
+  connectTimeout: number;
+  /** 中断时间（秒）：正文连续无新字节的空闲上限 */
+  idleTimeout: number;
+  /** 完成时间（秒）：一个分片从发起到收完的总预算，含重试 */
+  wallTimeout: number;
+  minConnectTimeout: number;
+  maxConnectTimeout: number;
+  minIdleTimeout: number;
+  maxIdleTimeout: number;
+  minWallTimeout: number;
+  maxWallTimeout: number;
 };
 
 export type LocalDownloadBulkAction = "pause" | "resume" | "cancel" | "remove" | "removeWithFile";

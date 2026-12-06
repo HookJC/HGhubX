@@ -30,7 +30,12 @@ pub(crate) fn build_client(host: &str, addrs: &[SocketAddr], route: &ProxyRoute)
     let mut builder = reqwest::Client::builder()
         .user_agent(UA)
         .timeout(Duration::from_secs(20))
-        .connect_timeout(Duration::from_secs(5))
+        // 这里只挡住「永远连不上」的极端情况；真正的建连上限由每次请求的
+        // 「设置 → 超时配置 → 连接超时」决定（默认 5s），所以这里取该配置的上限，
+        // 否则用户把连接超时调到 10s 会被客户端在 5s 处先掐掉。
+        .connect_timeout(Duration::from_secs(
+            crate::download_prefs::MAX_CONNECT_TIMEOUT_SECS as u64,
+        ))
         .redirect(reqwest::redirect::Policy::none())
         .referer(false)
         .gzip(true)
@@ -428,8 +433,11 @@ pub(crate) fn mark_public_dns(host: &str, ok: bool) {
     }
 }
 
-/// 单次请求的整体上限只用来兜底，真正的判定交给「连接/首字节 5s」和「正文 30s 空闲」两条。
-const REQUEST_BODY_TIMEOUT: Duration = Duration::from_secs(60);
+/// 单次请求的整体上限只用来兜底：真正的判定交给「连接时间」「中断时间」「完成时间」
+/// 三个可配置项，这里取当前的完成时间，保证整体不会被 reqwest 的默认值提前砍断。
+fn request_body_timeout() -> Duration {
+    crate::download_prefs::wall_deadline()
+}
 
 /// 不可信 GET 的统一入口；自动重定向被关闭，每一跳重新检查 URL、DNS 并固定解析地址。
 pub(crate) async fn get_with_dns(
@@ -449,7 +457,7 @@ pub(crate) async fn get_with_dns(
             let resolving = Instant::now();
             let (target, http) = client_for_dns(next.as_str(), public_dns).await.map_err(|e| policy_error("dns_or_client", e))?;
             crate::playback_log::record("network.target_ready", json!({"resource": crate::playback_log::resource_id(raw), "target_resource": crate::playback_log::resource_id(target.as_str()), "dns_or_client_ms": resolving.elapsed().as_millis() as u64, "hop": hop}));
-            let mut request = http.get(target.clone()).timeout(REQUEST_BODY_TIMEOUT);
+            let mut request = http.get(target.clone()).timeout(request_body_timeout());
             if let Some(value) = accept {
                 request = request.header("Accept", value);
             }

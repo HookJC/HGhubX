@@ -1304,6 +1304,13 @@ pub fn local_download_set_ad_skip(on: bool) -> Value {
     crate::download_prefs::snapshot()
 }
 
+/// 超时配置：连接时间（建连 + 首字节）、中断时间（正文连续无新字节）、完成时间（单分片总预算）。
+#[tauri::command]
+pub fn local_download_set_timeouts(connect: usize, idle: usize, wall: usize) -> Value {
+    crate::download_prefs::set_timeouts(connect, idle, wall);
+    crate::download_prefs::snapshot()
+}
+
 /// 在系统文件管理器里定位已下载的文件。
 #[tauri::command]
 pub fn local_download_reveal(id: String) -> Result<(), String> {

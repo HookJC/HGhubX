@@ -29,6 +29,7 @@ import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import SkipAdSetting from "./SkipAdSetting";
 import DownloadLinkSetting from "./DownloadLinkSetting";
+import TimeoutSetting from "./TimeoutSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
@@ -431,6 +432,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
             <SkipIntroOutroSetting />
             <SkipAdSetting />
             <DownloadLinkSetting />
+            <TimeoutSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IMoon size={16} /></span>
               <div className="flex-1 min-w-0">
