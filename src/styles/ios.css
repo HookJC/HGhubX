@@ -693,6 +693,10 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-settings-fields>div:not(.content-preferences-settings),.ios-settings-fields>button { min-height:66px; }
 .ios-settings-row { display:flex; align-items:center; gap:12px; width:100%; padding:14px 18px; }
 .ios-settings-fields>:not(:last-child) { border-bottom:1px solid var(--ios-edge); }
+/* 搜索逐行过滤：命中的行保留，其余整行隐藏；分组内一行都没命中时整组隐藏。 */
+.ios-settings-fields>[hidden] { display:none !important; }
+.ios-settings-section[hidden] { display:none !important; }
+.ios-settings-fields>:has(+ [hidden]) { border-bottom:0; }
 .ios-settings-trigger.ios-button { display:flex; align-items:center; gap:12px; width:100%; min-block-size:62px; padding:12px 16px; text-align:left; color:var(--p-on); scroll-margin-block:12px; border-radius:0; }
 .ios-settings-trigger.ios-button:focus-visible { outline-offset:-4px; border-radius:var(--r-md); }
 .ios-settings-section .ios-settings-trigger.ios-button:not(:disabled):active { scale:1; background:var(--p-hover); }

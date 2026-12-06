@@ -1,5 +1,5 @@
 import { Button, SegmentedControl, TextArea } from "../../shared/ui/ios/controls";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, APP_VERSION, hostOf, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
 import { useStore } from "../../shared/model/store";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
@@ -202,6 +202,36 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
+  /**
+   * 搜索命中的行数。分组级关键词只用来圈定大方向，真正隐藏哪些行交给下面这个
+   * 逐行过滤：直接看渲染出来的文本，自定义组件（下载按钮、超时配置…）也能被命中，
+   * 不会出现「搜到了组名、组里却全是无关项」的观感。
+   */
+  const [searchHits, setSearchHits] = useState(0);
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const tokens = normalizedSearch.toLowerCase().split(/\s+/).filter(Boolean);
+    let hits = 0;
+    root.querySelectorAll<HTMLElement>('section[id^="settings-"]').forEach((sectionEl) => {
+      const fields = sectionEl.querySelector<HTMLElement>(".ios-settings-fields");
+      if (!fields) return;
+      let sectionHits = 0;
+      for (const child of Array.from(fields.children) as HTMLElement[]) {
+        if (tokens.length === 0) {
+          child.hidden = false;
+          continue;
+        }
+        const text = (child.textContent ?? "").toLowerCase();
+        const matched = tokens.every((token) => text.includes(token));
+        child.hidden = !matched;
+        if (matched) sectionHits += 1;
+      }
+      sectionEl.hidden = tokens.length > 0 && sectionHits === 0;
+      hits += sectionHits;
+    });
+    setSearchHits((previous) => (previous === hits ? previous : hits));
+  });
   useEffect(() => {
     if (searchActive && visibleGroupSet.has("diagnostics")) void refreshPlaybackLogStatus();
   }, [searchActive, visibleGroupSet]);
@@ -246,7 +276,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
   };
 
   const section = (group: SettingGroup, summary: string | undefined, children: ReactNode) => {
-    if (searchActive && !visibleGroupSet.has(group)) return null;
+    // 搜索时不再按「分组关键词」整组屏蔽：分组关键词漏一个词就整组消失，看起来像搜索没反应。
+    // 现在所有分组都渲染，具体哪些行命中由上面的逐行过滤决定。
     const isOpen = searchActive ? !searchCollapsed.has(group) : openGroups.has(group);
     return <SettingsSection
       key={group} group={group} title={SETTING_GROUP_TITLES[group]} icon={groupIcons[group]} summary={summary}
@@ -321,14 +352,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
               </nav>
             )}
             <div className="ios-settings-sections">
-              {searchActive && visibleGroups.length === 0 ? (
-                <Empty
-                  icon={<ISearch size={24} />}
-                  title={tr("未找到匹配的设置项")}
-                  action={tr("清空搜索")}
-                  onAction={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
-                />
-              ) : <>
+              {/* 分组始终渲染：命中判定要看渲染后的文本，先挂载再逐行过滤，否则「无匹配」会把列表一起卸载掉。 */}
+              <>
           {section("general", generalSummary, <>
             <div className="ios-appearance-row items-center">
               <span className="ios-setting-icon">{themePreference === "system" ? <IRefresh size={16} /> : theme === "dark" ? <IMoon size={16} /> : <ISun size={16} />}</span>
@@ -710,7 +735,15 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
               <IChevR size={15} className="text-mut" />
             </Button>
           </>)}
-              </>}
+              </>
+              {searchActive && searchHits === 0 && (
+                <Empty
+                  icon={<ISearch size={24} />}
+                  title={tr("未找到匹配的设置项")}
+                  action={tr("清空搜索")}
+                  onAction={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
+                />
+              )}
             </div>
           </div>
 
