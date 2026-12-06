@@ -43,7 +43,7 @@ function isPlayableUrl(url: string): boolean {
  * 直链交给首页的 CustomPlayView，由它用正式播放器（hls.js + 本地代理）放，
  * 所以防盗链/分片请求都跟站内视频走同一条链路。
  */
-export default function PlayUrlPage({ onBack, wide = false }: { onBack: () => void; wide?: boolean }) {
+export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
   const { setCustomPlay, setTab, toast } = useStore();
   const [url, setUrl] = useState("");
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -67,7 +67,6 @@ export default function PlayUrlPage({ onBack, wide = false }: { onBack: () => vo
     writeRecent(list);
   };
 
-  const twoColumn = wide;
   return <div className="ios-page ios-settings-page absolute inset-0 bg-bg flex flex-col">
     <div className="ios-subpage-header shrink-0">
       <div className="ios-subpage-bar">
@@ -76,7 +75,7 @@ export default function PlayUrlPage({ onBack, wide = false }: { onBack: () => vo
       </div>
     </div>
     <div className="ios-page-body flex-1 min-h-0 scroll-y pt-3 pb-10">
-      <div className={`grid items-start gap-3 ${twoColumn ? "min-[1020px]:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]" : ""}`}>
+      <div className="flex flex-col gap-3">
         <section className="ios-settings-section">
           <div className="ios-setting-group ios-settings-frame" data-open="true">
             <div className="ios-settings-row">
