@@ -108,8 +108,12 @@ function TaskCard({ task, selectMode, selected, confirming, onToggle, onAct, onC
           title={task.error ?? undefined}>{status}</span>
         <span className="shrink-0 text-[11.5px] text-dim tabular-nums">
           {fmtSize(task.downloaded)}
-          {segments && ` · ${segments}`}
-          {!active && task.elapsedMs > 1500 && ` · ${fmtElapsed(task.elapsedMs)}`}
+          {(segments || (!active && task.elapsedMs > 1500)) && (
+            <span className="hidden min-[860px]:inline">
+              {segments && ` · ${segments}`}
+              {!active && task.elapsedMs > 1500 && ` · ${fmtElapsed(task.elapsedMs)}`}
+            </span>
+          )}
         </span>
         {!selectMode && (active ? (
           <div className="flex items-center gap-1.5 shrink-0">
@@ -162,7 +166,7 @@ function TaskCard({ task, selectMode, selected, confirming, onToggle, onAct, onC
   );
 }
 
-export default function Downloads({ onBack, wide }: { onBack: () => void; wide: boolean }) {
+export default function Downloads({ onBack }: { onBack: () => void }) {
   const tasks = useSyncExternalStore(subscribeDownloadTasks, getDownloadTasks, getDownloadTasks);
   const prefs = useSyncExternalStore(subscribeDownloadPrefs, getDownloadPrefs, getDownloadPrefs);
   const { downloadDir, toast } = useStore();
@@ -331,7 +335,7 @@ export default function Downloads({ onBack, wide }: { onBack: () => void; wide: 
             sub={tr("下载完成后会归档到这里，可单独删除记录或连同文件一起清除。")} />
         )
       ) : (
-        <div className={`flex flex-col gap-2.5 ${wide ? "max-w-4xl" : ""}`}>
+        <div className="flex flex-col gap-2.5 w-full">
           {tab === "active" && running > 0 && (
             <div className="text-[12px] text-mut px-1">
               {tr("同时最多 {0} 个任务并行，其余排队；可在「设置 → 下载按钮」里调整。", prefs.limit)}
