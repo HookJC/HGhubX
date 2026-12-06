@@ -536,7 +536,7 @@ fn parse_media(text: &str, base: &str) -> Vec<Segment> {
     segments
 }
 
-/// 广告跳过开启时，把「域名不同 + 时长很短」的分片从下载队列里剔掉。
+/// 广告跳过开启时，把「换域名 / 换目录、时长远短于正片」的分片从下载队列里剔掉。
 fn drop_ad_segments(segments: Vec<Segment>) -> (Vec<Segment>, usize) {
     if !crate::download_prefs::ad_skip() {
         return (segments, 0);

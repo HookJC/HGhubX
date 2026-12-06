@@ -54,6 +54,41 @@ pub fn invalidate_playlists() {
     hls::clear_cache();
 }
 
+/// 主窗口句柄，用于把「已跳过广告」这类播放期事件推给前端。
+static APP: once_cell::sync::OnceCell<tauri::AppHandle> = once_cell::sync::OnceCell::new();
+/// 上次提示的时刻 / 资源，避免同一集多次刷新列表连弹。
+static AD_NOTICE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+/// 两条提示之间至少间隔这么久（同一资源）。
+const AD_NOTICE_GAP: std::time::Duration = std::time::Duration::from_secs(8);
+
+pub fn bind_app(app: tauri::AppHandle) {
+    let _ = APP.set(app);
+}
+
+/// 播放列表里摘掉广告分片后，通知前端弹一句提示。
+pub(crate) fn notify_ad_skipped(info: crate::adskip::AdSkip) {
+    if info.segments == 0 {
+        return;
+    }
+    if let Ok(mut last) = AD_NOTICE.lock() {
+        let now = std::time::Instant::now();
+        let key = format!("{}|{}", info.segments, info.seconds.round());
+        if let Some((at, previous)) = last.as_ref() {
+            if now.duration_since(*at) < AD_NOTICE_GAP && *previous == key {
+                return;
+            }
+        }
+        *last = Some((now, key));
+    }
+    if let Some(app) = APP.get() {
+        use tauri::Emitter;
+        let _ = app.emit(
+            "hg:ad-skipped",
+            serde_json::json!({ "segments": info.segments, "seconds": info.seconds }),
+        );
+    }
+}
+
 pub fn cache_stats() -> (usize, usize, usize, u64, u64) {
     let (ic, ib, il) = image::stats();
     let (sc, sb, sl) = segment::stats();

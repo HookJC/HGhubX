@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useImperativeHandle, useRef, forwardRef, useState, type MutableRefObject } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { createPortal } from "react-dom";
 import type Hls from "hls.js";
 import { isLinuxWebKit, isMobile, isPictureEnhanceSupported, platform } from "../../shared/api/api";
@@ -449,6 +450,21 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     if (hlsRef.current || suspendedRef.current) return;
     onError?.(mediaErrorMessage(videoRef.current?.error ?? null));
   };
+
+  // 后端在改写播放列表时摘掉了广告分片，这里只负责弹一句提示。
+  useEffect(() => {
+    if (!active) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void listen("hg:ad-skipped", () => {
+      if (disposed) return;
+      store?.toast(tr("已为您智能跳过广告"), "info", "playback-ad");
+    })
+      .then(fn => { if (disposed) fn(); else unlisten = fn; })
+      .catch(() => { /* 事件通道不可用时不提示，播放不受影响 */ });
+    return () => { disposed = true; unlisten?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
 
   const maybeSkipIntro = (v: HTMLVideoElement) => {
     const { intro, outro, mode } = skipPrefsRef.current;

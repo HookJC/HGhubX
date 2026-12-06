@@ -87,7 +87,14 @@ pub async fn load_playlist(url: &str, prefix: &str, preheat: bool) -> Result<Arc
         let text = std::str::from_utf8(&bytes).map_err(|_| "播放列表不是 UTF-8 文本")?;
         if !text.trim_start_matches('\u{feff}').starts_with("#EXTM3U") { return Err("响应不是 HLS 播放列表".into()); }
         crate::media_prefetch::on_playlist(&final_url, text, preheat);
-        let arc = Arc::new(rewrite_playlist(&final_url, text, prefix));
+        let (body, skipped) = rewrite_playlist_report(&final_url, text, prefix);
+        // 只在真正播放时提示；预热的播放列表不弹，避免播当前集时提示下一集。
+        if !preheat {
+            if let Some(info) = skipped {
+                super::notify_ad_skipped(info);
+            }
+        }
+        let arc = Arc::new(body);
         let mut cache = super::lock(&PL_CACHE);
         if PL_CACHE_GENERATION.load(Ordering::Acquire) == generation && crate::net::request_scope() == req_scope {
             cache.insert(key, arc.clone(), arc.len());
@@ -97,14 +104,22 @@ pub async fn load_playlist(url: &str, prefix: &str, preheat: bool) -> Result<Arc
 }
 
 pub(crate) fn rewrite_playlist(url: &str, text: &str, prefix: &str) -> String {
-    // 广告跳过：短剧源站常把「别的域名 + 很短」的 TS 段插在正片里，先摘掉再改写地址。
+    rewrite_playlist_report(url, text, prefix).0
+}
+
+/// 改写的本体，顺带带回「摘掉了多少广告段」，供界面提示。
+pub(crate) fn rewrite_playlist_report(url: &str, text: &str, prefix: &str) -> (String, Option<crate::adskip::AdSkip>) {
+    // 广告跳过：短剧源站常把「别的域名 / 别的目录」的短分片插在正片里，先摘掉再改写地址。
     let trimmed = text.trim_start_matches('\u{feff}');
     let filtered = if crate::download_prefs::ad_skip() {
-        crate::adskip::filter_media_playlist(url, trimmed)
+        crate::adskip::filter_media_playlist_with_report(url, trimmed)
     } else {
         None
     };
-    let text: &str = filtered.as_deref().unwrap_or(trimmed);
+    let (text, skipped): (&str, Option<crate::adskip::AdSkip>) = match filtered.as_ref() {
+        Some((body, info)) => (body.as_str(), Some(*info)),
+        None => (trimmed, None),
+    };
     let mut out = String::with_capacity(text.len() + 512);
     for raw in text.lines() {
         let line = raw.trim_end();
@@ -149,7 +164,7 @@ pub(crate) fn rewrite_playlist(url: &str, text: &str, prefix: &str) -> String {
         out.push('\n');
     }
 
-    out
+    (out, skipped)
 }
 
 fn absolutize_uri_in_attr(base: &str, line: &str) -> String {

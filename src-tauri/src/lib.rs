@@ -323,6 +323,7 @@ pub fn run() {
                 state.session.bind(dir);
             }
             tray::init(app.handle())?;
+            media::bind_app(app.handle().clone());
             if let Ok(cache_dir) = app.path().app_cache_dir() {
                 playback_log::bind_export_dir(&cache_dir.join("exports"));
                 updater::cleanup_tv_updates(&cache_dir);
