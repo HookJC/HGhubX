@@ -8,6 +8,7 @@ import { openLinePicker } from "../../shared/model/quickOverlays";
 import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared/model/playbackControls";
 import { Sheet } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
+import { copyText } from "../../shared/lib/clipboard";
 import { useIosDuoLayout } from "../../shared/lib/iosDuo";
 import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type PlayerDownloadOption, type VideoHandle } from "../playback";
 import { nextQuickRate } from "../playback/playbackRates";
@@ -149,7 +150,15 @@ export function FeedPlayerShellChrome({
     ...(localDownloadReady && episodes.length > 1
       ? [{ id: "series", label: tr("下载整部剧"), hint: tr("共 {0} 集", episodes.length) }]
       : []),
-  ], [downloadHref, episodes.length, localDownloadReady, localDir]);
+    ...(streamUrl ? [{ id: "copy", label: tr("复制视频地址"), hint: tr("当前集 m3u8 直链") }] : []),
+  ], [downloadHref, episodes.length, localDownloadReady, localDir, streamUrl]);
+  const copyStreamUrl = useCallback(() => {
+    if (!streamUrl) return;
+    void copyText(streamUrl).then(
+      () => toast(tr("已复制视频地址"), "ok"),
+      () => toast(tr("复制失败，请重试"), "info"),
+    );
+  }, [streamUrl, toast]);
   const openDownload = useCallback(() => {
     if (!downloadHref) return;
     void api.openUrl(downloadHref).catch(() => toast(tr("打开浏览器失败，请检查下载地址模板"), "info"));
@@ -185,8 +194,9 @@ export function FeedPlayerShellChrome({
   const pickDownload = useCallback((id: string) => {
     if (id === "browser") openDownload();
     else if (id === "series") startSeries();
+    else if (id === "copy") copyStreamUrl();
     else startLocal();
-  }, [openDownload, startLocal, startSeries]);
+  }, [openDownload, startLocal, startSeries, copyStreamUrl]);
   const isHidden = (button: PlaybackButton) => !isDesktop
     && !isPlaybackButtonAlwaysVisible(button)
     && hiddenPlaybackButtons.includes(button);

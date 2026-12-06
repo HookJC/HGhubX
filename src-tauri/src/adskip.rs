@@ -1,34 +1,21 @@
 //! 广告分片识别。
 //!
-//! 短剧源站经常在正片里插一段广告，两种形态都见过：
-//! 1. 分片来自**另一个域名**，而且**单段时长很短**（0.5–2 秒）；
-//! 2. 域名不变，但分片换到了**另一个目录**（例如正片在 `/videos/…/`，插播在
-//!    `/stream/…/`），整块只有十几秒。
+//! 只按一条规则判：**分片地址（域名或目录）与主链不同，且这一块时间很短** → 广告。
+//! 短不短靠时长对比：这块加起来不到正片时长的 35%。正片通常几分钟到几十分钟，
+//! 插播广告十几秒到几十秒，差一个数量级，比数分片个数可靠，也不怕广告被切成很多小段。
 //!
-//! 判据是「分片所属的 主机+目录 与主链不同」，再用**时长占比**确认：插播块加起来
-//! 必须远短于正片（不超过整条流的 1/3），才当广告摘掉——正片比广告长得多，这个
-//! 对比比数分片个数可靠得多，也不怕广告被切成很多小段。
+//! 广告可能出现在开头、中间一处或多处，代码按「换系列的连续块」逐段检查，位置不限。
 //!
 //! 同一份判定同时用于：
 //! * 播放：`media::hls::rewrite_playlist` 里把广告分片从播放列表里摘掉；
 //! * 下载：`local_download` 解析分片时跳过这些段。
-//!
-//! 宁可漏判也不能误杀：主链必须占多数、被标记的比例不超过 40%、且剩余至少 3 段时才生效。
 
 use std::collections::HashMap;
 
-/// 单段时长不超过这个值才算「短」。
-pub const MAX_AD_SECS: f64 = 3.0;
 /// 分片太少时不做判断，避免把整条流判成广告。
 pub const MIN_SEGMENTS: usize = 4;
-/// 被标为广告的比例上限，超过就认为判断不可靠，整条照旧。
-pub const MAX_AD_RATIO: f64 = 0.4;
-/// 广告块时长占整条流的上限：广告远比正片短才成立（0.3 已等价于「不到正片一半」）。
-pub const MAX_AD_SHARE: f64 = 0.3;
-/// 广告块时长的绝对上限（秒），只作兜底，防止把一整条短片全判成广告。
-pub const MAX_AD_RUN_SECS: f64 = 600.0;
-/// 分片时长信息全缺失时，退回按段数估计广告块的上限。
-pub const MAX_AD_RUN_SEGS: usize = 12;
+/// 广告块相对正片时长的上限：换地址的块加起来不到正片的 35%，就算「时间很短」。
+pub const MAX_AD_SHARE_OF_MAIN: f64 = 0.35;
 
 /// 一次跳过命中的量，给界面提示用。
 #[derive(Debug, Clone, Copy, Default)]
@@ -86,15 +73,22 @@ pub fn ad_flags(entries: &[(f64, String)]) -> Vec<bool> {
     let differs: Vec<bool> = (0..total)
         .map(|index| !series[index].is_empty() && series[index] != dominant)
         .collect();
-    // 时长信息缺失（没有 EXTINF）时用已知时长的均值估一段，全都缺失则整条按段数判断。
+    // 时长信息缺失（没有 EXTINF）时用已知时长的均值估一段；全都没有就无法按时间判断。
     let known: Vec<f64> = entries.iter().map(|(seconds, _)| *seconds).filter(|seconds| *seconds > 0.0).collect();
     let average = if known.is_empty() { 0.0 } else { known.iter().sum::<f64>() / known.len() as f64 };
     let duration_at = |index: usize| -> f64 {
         let seconds = entries[index].0;
         if seconds > 0.0 { seconds } else { average }
     };
-    let total_secs: f64 = (0..total).map(duration_at).sum();
-    // 逐个「换系列」的连续块判断：只有这块加起来远短于正片才当广告。
+    if average <= 0.0 {
+        // 一条时长都没有，按时间无从判断，保持原样。
+        return flags;
+    }
+    let main_secs: f64 = (0..total).filter(|index| !differs[*index]).map(duration_at).sum();
+    if main_secs <= 0.0 {
+        return flags;
+    }
+    // 逐个「换系列」的连续块判断：地址不同、时间又短的块就是广告，位置不限（开头、中间几处都行）。
     let mut start = 0usize;
     while start < total {
         if !differs[start] {
@@ -107,34 +101,12 @@ pub fn ad_flags(entries: &[(f64, String)]) -> Vec<bool> {
             seconds += duration_at(end);
             end += 1;
         }
-        let length = end - start;
-        let accepted = if total_secs <= 0.0 {
-            // 完全拿不到时长，退回段数判断。
-            length <= MAX_AD_RUN_SEGS
-        } else if length == 1 {
-            // 单独一段换域名：本来就要短，而且不能占太多时长（长片里的单段 CDN 漂移不算广告）。
-            let duration = entries[start].0;
-            let short = duration <= 0.0 || duration <= MAX_AD_SECS;
-            short && seconds <= total_secs * MAX_AD_SHARE
-        } else {
-            seconds <= total_secs * MAX_AD_SHARE && seconds <= MAX_AD_RUN_SECS
-        };
-        if accepted {
+        if seconds <= main_secs * MAX_AD_SHARE_OF_MAIN {
             for flag in flags.iter_mut().take(end).skip(start) {
                 *flag = true;
             }
         }
         start = end;
-    }
-    let marked = flags.iter().filter(|flag| **flag).count();
-    let marked_secs: f64 = (0..total).filter(|index| flags[*index]).map(duration_at).sum();
-    let too_much = if total_secs > 0.0 {
-        marked_secs > total_secs * MAX_AD_RATIO
-    } else {
-        marked > (total as f64 * MAX_AD_RATIO) as usize
-    };
-    if marked == 0 || too_much || total - marked < 3 {
-        return vec![false; total];
     }
     flags
 }
@@ -306,6 +278,29 @@ mod tests {
             filter_media_playlist("https://cdn.main/videos/a/ep1/list.m3u8", &text).is_none(),
             "long block should be kept"
         );
+    }
+
+    #[test]
+    fn ads_at_start_and_middle_are_both_dropped() {
+        // 广告不只在开头：开头 12 秒、中间 8 秒，两处换目录的短块都要摘掉。
+        let mut text = String::from("#EXTM3U\n");
+        for index in 0..3 {
+            text.push_str(&format!("#EXTINF:4.000000,\n/stream/ad/a{index}.ts\n"));
+        }
+        for index in 0..30 {
+            text.push_str(&format!("#EXTINF:5.000000,\n/videos/a/ep1/m{index}.ts\n"));
+        }
+        for index in 0..2 {
+            text.push_str(&format!("#EXTINF:4.000000,\n/stream/ad/b{index}.ts\n"));
+        }
+        for index in 30..60 {
+            text.push_str(&format!("#EXTINF:5.000000,\n/videos/a/ep1/m{index}.ts\n"));
+        }
+        let (out, info) = filter_media_playlist_with_report("https://cdn.main/videos/a/ep1/list.m3u8", &text)
+            .expect("both ad blocks should be dropped");
+        assert!(!out.contains("/stream/ad/"));
+        assert_eq!(info.segments, 5);
+        assert!((info.seconds - 20.0).abs() < 0.01);
     }
 
     #[test]
