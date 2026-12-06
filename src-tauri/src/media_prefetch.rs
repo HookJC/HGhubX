@@ -15,9 +15,9 @@ use tokio::sync::Semaphore;
 
 const MAX_TRACKED_PLAYLISTS: usize = 16;
 const MAX_SEGMENTS_PER_PLAYLIST: usize = 2048;
-const INITIAL_SEGMENTS: usize = 2;
-const LOOKAHEAD_SEGMENTS: usize = 2;
-const MAX_CONCURRENT_PREFETCH: usize = 3;
+const INITIAL_SEGMENTS: usize = 3;
+const LOOKAHEAD_SEGMENTS: usize = 4;
+const MAX_CONCURRENT_PREFETCH: usize = 4;
 
 struct PlaylistEntry {
     id: u64,
@@ -172,7 +172,7 @@ pub(crate) fn on_playlist(base_url: &str, text: &str, preheat: bool) {
     schedule_urls(warm, epoch);
 }
 
-/// When the player requests segment N, prefetch segments N+1..=N+2 concurrently.
+/// When the player requests segment N, prefetch segments N+1..=N+4 concurrently.
 pub(crate) fn on_segment_access(url: &str) {
     let next_urls = {
         let Ok(idx) = INDEX.lock() else {
