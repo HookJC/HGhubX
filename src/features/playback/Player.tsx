@@ -91,6 +91,39 @@ export default function Player({
     },
   });
 
+  /* 光标停在画面上不动时控制条也要收起来：原来只在鼠标移出画面（:hover 失效）时才淡出，
+     鼠标一直搁在视频里就永远不收。改成按「最后一次指针/键盘活动」计时，播放中 2.8 秒
+     无操作即进入 idle，CSS 用 data-idle 把控制条淡出并隐藏光标；移回、点击、滚轮、
+     按键立刻唤醒并重新计时。暂停、拖进度、锁定控制时不收。 */
+  const [idle, setIdle] = useState(false);
+  const idleTimer = useRef<number | null>(null);
+  const idlePaused = !playing || seek.scrubbing || controlsLocked;
+  useEffect(() => {
+    const clear = () => {
+      if (idleTimer.current !== null) { window.clearTimeout(idleTimer.current); idleTimer.current = null; }
+    };
+    clear();
+    setIdle(false);
+    if (idlePaused) return undefined;
+    const wake = () => {
+      setIdle(false);
+      clear();
+      idleTimer.current = window.setTimeout(() => { idleTimer.current = null; setIdle(true); }, 2800);
+    };
+    wake();
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("wheel", wake, { passive: true });
+    window.addEventListener("keydown", wake);
+    return () => {
+      clear();
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("wheel", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [idlePaused]);
+
   const toggle = () => surfaceRef.current?.toggle();
 
   const retry = () => {
@@ -181,7 +214,8 @@ export default function Player({
   return (
     <div ref={slotRef} className={`post-player-slot ${className}`}>
       {createPortal(<div ref={wrapRef} className="post-player relative bg-black overflow-hidden"
-        data-playing={playing} data-fullscreen={full} data-fullscreen-fallback={fallback} data-scrubbing={seek.scrubbing || undefined}>
+        data-playing={playing} data-fullscreen={full} data-fullscreen-fallback={fallback} data-scrubbing={seek.scrubbing || undefined}
+        data-idle={idle || undefined}>
         <div className="absolute inset-0" inert={controlsLocked}>
           <VideoSurface
             ref={surfaceRef}

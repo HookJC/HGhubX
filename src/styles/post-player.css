@@ -52,9 +52,12 @@
   width:13px; height:13px; margin-top:-4px; background:#fff;
   box-shadow:0 0 0 3px rgb(255 255 255 / .2), 0 2px 6px rgb(0 0 0 / .6);
 }
-/* Touch devices have no hover; only fine-pointer desktops fade the controls. */
+/* Touch devices have no hover; only fine-pointer desktops fade the controls.
+   data-idle 覆盖「光标停在画面上」的情况：静止 2.8 秒后照样淡出，连指针一起藏起来。 */
 @media (hover:hover) and (pointer:fine) {
-  .post-player[data-playing=true]:not([data-scrubbing=true]):not(:hover):not(:focus-within) .player-inline-controls { opacity:0; pointer-events:none; }
+  .post-player[data-playing=true]:not([data-scrubbing=true]):not(:hover):not(:focus-within) .player-inline-controls,
+  .post-player[data-playing=true][data-idle=true]:not([data-scrubbing=true]):not(:focus-within) .player-inline-controls { opacity:0; pointer-events:none; }
+  .post-player[data-playing=true][data-idle=true]:not([data-scrubbing=true]):not(:focus-within) { cursor:none; }
 }
 @media (prefers-reduced-motion:reduce) {
   .post-player .player-inline-controls { transition:none; }
