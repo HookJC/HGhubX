@@ -1,7 +1,7 @@
 {
   "name": "hghubx",
   "private": true,
-  "version": "3.5.5",
+  "version": "3.5.6",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
