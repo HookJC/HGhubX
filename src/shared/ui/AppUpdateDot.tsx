@@ -1,9 +1,12 @@
 import { tr, useLocale } from "../i18n";
 import { useAppHasUpdate } from "../model/appUpdater";
+import { useStore } from "../model/store";
 
 export default function AppUpdateDot({ descriptionId }: { descriptionId: string }) {
   useLocale();
-  const hasUpdate = useAppHasUpdate();
+  const { updateEnabled } = useStore();
+  const hasUpdateRaw = useAppHasUpdate();
+  const hasUpdate = updateEnabled && hasUpdateRaw;
   return <span id={descriptionId} className="pointer-events-none absolute top-0 right-0">
     {hasUpdate && <>
       <span aria-hidden="true" className="block size-2 rounded-full bg-primary ring-2 ring-s1" />

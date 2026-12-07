@@ -14,18 +14,20 @@ export const DOWNLOAD_DIR_TOKEN = "{dir}";
 const LEGACY_ADDR_TOKEN = "{url}";
 
 /**
- * 归一化成可安全做文件夹名的字符串：去掉 Windows 非法字符、控制字符、emoji 等符号，
- * 合并多余空格，截断到 60 字；结果为空时用 fallback。
+ * 归一化成可安全做文件夹名的字符串：控制字符去掉，Windows 非法字符与 emoji 等符号
+ * 统一转换为下划线（不再替换成空格，避免目录名出现空格）；合并多余空白，截断到 60 字；
+ * 结果为空时用 fallback。连字符与下划线本身合法，特意保留。
  */
 export function sanitizeFolderName(raw: string | undefined | null, fallback: string): string {
   const cleaned = (raw ?? "")
     .normalize("NFKC")
     .replace(/[\u0000-\u001f\u007f]/g, "")
-    .replace(/[\\/:*?"<>|]/g, " ")
-    .replace(/[^\p{L}\p{N}\s:·：]/gu, " ")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .replace(/[^\p{L}\p{N}\s:·：\-_]/gu, "_")
+    .replace(/_{2,}/g, "_")
     .replace(/[\s]+/g, " ")
     .trim()
-    .replace(/^[.\s]+|[.\s]+$/g, "");
+    .replace(/^[.\s_]+|[.\s_]+$/g, "");
   const clipped = Array.from(cleaned).slice(0, 60).join("").trim();
   return clipped || fallback;
 }

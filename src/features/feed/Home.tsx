@@ -365,7 +365,7 @@ export default function Home({ active, bottomInset }: { active: boolean; bottomI
 
 
   // 「播放」页填的自定义直链：整块替换首页内容，避免下面推荐流同时出声
-  if (customPlay) return <CustomPlayView url={customPlay.url} onClose={() => setCustomPlay(null)} />;
+  if (customPlay) return <CustomPlayView url={customPlay.url} dir={customPlay.dir} name={customPlay.name} onClose={() => setCustomPlay(null)} />;
 
   return (
     <div className="absolute inset-0 bg-black flex flex-col">

@@ -161,7 +161,7 @@ const isHtml = (s: string) => /<(p|div|br|img|h[1-6]|ul|ol|li|blockquote|span|st
 /* ================= 帖子详情（网页式浏览） ================= */
 export function PostDetail({ id, onBack, active = true }: { id: number; onBack: () => void; active?: boolean }) {
   const {
-    toast, strictSecurity, muted, setMuted, volume, ambientGlow, balanceVolume, push, lineEpoch, accountScope,
+    toast, strictSecurity, muted, setMuted, volume, setVolume, ambientGlow, balanceVolume, push, lineEpoch, accountScope,
     isLiked, isFav, setLiked, setCollected, actionPending, activeSource, capabilities,
   } = useStore();
   const { preferences, blockReason } = useContentPreferences();
@@ -305,7 +305,8 @@ export function PostDetail({ id, onBack, active = true }: { id: number; onBack: 
               {play && src ? (
                 <Player src={src} scopeKey={id} poster={cover(currentPost.cover)} autoPlay active={active && !tagMenu && !commentsOpen} controls muted={muted} volume={isMobile ? 1 : volume}
                   ambientGlow={ambientGlow} balanceVolume={balanceVolume}
-                  onToggleMute={() => setMuted((m) => !m)} diagnosticContext={{ video_id: id, active: active && !tagMenu && !commentsOpen }} className="w-full h-full"
+                  onToggleMute={() => setMuted((m) => !m)} onSetMuted={setMuted}
+                  onVolumeChange={setVolume} diagnosticContext={{ video_id: id, active: active && !tagMenu && !commentsOpen }} className="w-full h-full"
                   onEnded={() => {
                     /* 多段帖子视频：播完自动接下一段；末段保留播放器以便回拖或重看 */
                     if (seg < segs.length - 1) setSeg(seg + 1);

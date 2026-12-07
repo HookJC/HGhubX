@@ -38,12 +38,12 @@ function extractUpdateSummary(notes?: string): string {
 
 export default function AppUpdatePrompt({ suppressed = false }: { suppressed?: boolean }) {
   useLocale();
-  const { toast } = useStore();
+  const { toast, updateEnabled } = useStore();
   const info = useAppUpdate();
   const visible = useAppUpdatePromptVisible();
   const dialogOpen = useAppUpdateDialog() !== null;
 
-  if (suppressed || !visible || !info || dialogOpen) return null;
+  if (suppressed || !updateEnabled || !visible || !info || dialogOpen) return null;
 
   const currentInfo = info;
   const summary = extractUpdateSummary(currentInfo.notes) || tr("发现新版本，点击查看更新内容");

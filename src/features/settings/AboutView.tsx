@@ -66,7 +66,7 @@ export default function AboutView({
   wide: boolean;
 }) {
   useLocale();
-  const { toast } = useStore();
+  const { toast, updateEnabled } = useStore();
   const appUpdate = useAppUpdate();
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
@@ -116,7 +116,7 @@ export default function AboutView({
   };
 
   const handleCheckUpdate = async () => {
-    if (checkingRef.current) return;
+    if (!updateEnabled || checkingRef.current) return;
     checkingRef.current = true;
     setChecking(true);
     try {
@@ -155,7 +155,7 @@ export default function AboutView({
           </Button>
         </div>
 
-        {appUpdate?.has_update ? (
+        {appUpdate?.has_update && updateEnabled ? (
           <Button
             className="hg-about-update-bar is-available"
             onClick={() => openAppUpdateDialog(appUpdate)}
@@ -169,7 +169,7 @@ export default function AboutView({
               <IChevR size={14} />
             </span>
           </Button>
-        ) : (
+        ) : updateEnabled ? (
           <Button
             className="hg-about-update-bar"
             disabled={checking}
@@ -183,7 +183,7 @@ export default function AboutView({
               <IChevR size={14} />
             </span>
           </Button>
-        )}
+        ) : null}
       </div>
 
       <div className="hg-about-quick-grid">

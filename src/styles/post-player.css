@@ -33,13 +33,25 @@
 .post-player-time { flex:none; white-space:nowrap; font-size:11px; font-variant-numeric:tabular-nums; }
 .post-player[data-scrubbing=true] .post-player-time { color:#fff; font-weight:700; }
 .post-player-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.post-player-actions>.ios-button {
+.post-player-actions>.ios-button,
+.post-player-vol-group>.ios-button {
   display:flex; align-items:center; justify-content:center; flex:none;
   width:44px; height:44px; min-width:44px; min-height:44px;
   padding:0; border-radius:999px; color:#fff;
 }
 .post-player-actions svg { filter:drop-shadow(0 1px 2px rgb(0 0 0 / .75)); }
-.post-player-actions>.ios-button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
+.post-player-actions>.ios-button:focus-visible,
+.post-player-vol-group>.ios-button:focus-visible { outline:2px solid #fff; outline-offset:-2px; }
+.post-player-vol-group { display:flex; align-items:center; gap:2px; flex:none; min-width:0; }
+.post-player-vol-range { flex:none; width:64px; min-height:36px; }
+.post-player-vol-range::-webkit-slider-runnable-track {
+  height:5px; border-radius:999px;
+  background:linear-gradient(to right, #fff var(--fill,0%), rgb(255 255 255 / .32) var(--fill,0%));
+}
+.post-player-vol-range::-webkit-slider-thumb {
+  width:13px; height:13px; margin-top:-4px; background:#fff;
+  box-shadow:0 0 0 3px rgb(255 255 255 / .2), 0 2px 6px rgb(0 0 0 / .6);
+}
 /* Touch devices have no hover; only fine-pointer desktops fade the controls. */
 @media (hover:hover) and (pointer:fine) {
   .post-player[data-playing=true]:not([data-scrubbing=true]):not(:hover):not(:focus-within) .player-inline-controls { opacity:0; pointer-events:none; }

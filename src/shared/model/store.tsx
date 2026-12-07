@@ -155,6 +155,8 @@ type Persist = GuestData & {
   downloadDir: string;
   /** 关闭窗口时隐藏到托盘（默认开）；最小化始终隐藏到托盘。 */
   closeToTray: boolean;
+  /** 版本更新总开关（默认开）；关掉后自动与手动检查全部停止。 */
+  updateEnabled: boolean;
   /** 启动与后台自动检查更新（默认开）；关掉后只保留手动检查。 */
   autoCheckUpdate: boolean;
 };
@@ -171,6 +173,7 @@ const DEFAULTS: Persist = {
   downloadLocalEnabled: true,
   downloadDir: "",
   closeToTray: true,
+  updateEnabled: true,
   autoCheckUpdate: true,
 };
 
@@ -271,7 +274,7 @@ function loadPersist(): Persist {
       playbackWheelEdgeMode: _pwem,
       ...rest
     } = p as Persist & Record<string, unknown>;
-    return { ...rest, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, hiddenPlaybackButtons, oledGuard, downloadTemplate: normalizeDownloadTemplate(p.downloadTemplate), downloadBrowserEnabled: p.downloadBrowserEnabled !== false, downloadLocalEnabled: p.downloadLocalEnabled !== false, downloadDir: normalizeDownloadDir(p.downloadDir), closeToTray: p.closeToTray !== false, autoCheckUpdate: p.autoCheckUpdate !== false, history: normalizeHistory(p.history) };
+    return { ...rest, swipeEp, muteOnStartup, muted: muteOnStartup || p.muted === true, balanceVolume, fsIdleSecs, idleControlsTransparency, startupTab, ambientGlow, enhanceMode, enhanceStrength, skipIntroSecs, skipOutroSecs, holdSlowEnabled, hiddenPlaybackButtons, oledGuard, downloadTemplate: normalizeDownloadTemplate(p.downloadTemplate), downloadBrowserEnabled: p.downloadBrowserEnabled !== false, downloadLocalEnabled: p.downloadLocalEnabled !== false, downloadDir: normalizeDownloadDir(p.downloadDir), closeToTray: p.closeToTray !== false, updateEnabled: p.updateEnabled !== false, autoCheckUpdate: p.autoCheckUpdate !== false, history: normalizeHistory(p.history) };
   } catch {
     return DEFAULTS;
   }
@@ -318,7 +321,7 @@ type Store = {
   theme: Theme; themePreference: ThemePreference; setTheme: (t: ThemePreference) => void;
   tab: Tab; setTab: (t: Tab) => void;
   /** 自定义播放：在「播放」页填入的直链，转到首页全屏播放 */
-  customPlay: { url: string } | null; setCustomPlay: (v: { url: string } | null) => void;
+  customPlay: { url: string; dir?: string; name?: string } | null; setCustomPlay: (v: { url: string; dir?: string; name?: string } | null) => void;
   stack: Page[]; push: (p: PageInput) => void; openRootPage: (p: PageInput) => void; pop: () => void;
   user: User | null; setUser: (u: User | null, origin?: string) => void;
   accountScope: string; accountSync: { busy: boolean; error: string; authError: boolean; lastSynced: number; favoritesKnown: boolean };
@@ -375,6 +378,8 @@ type Store = {
   downloadDir: string; setDownloadDir: (dir: string) => void;
   /** 关闭窗口时隐藏到托盘（默认开）。 */
   closeToTray: boolean; setCloseToTray: (on: boolean) => void;
+  /** 版本更新总开关（默认开）；关掉后自动与手动检查全部停止。 */
+  updateEnabled: boolean; setUpdateEnabled: (on: boolean) => void;
   /** 自动检查更新（默认开）。 */
   autoCheckUpdate: boolean; setAutoCheckUpdate: (on: boolean) => void;
   /** Test-only override for the super-resolution canvas size. */
@@ -575,7 +580,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const [stack, setStack] = useState<Page[]>([]);
-  const [customPlay, setCustomPlay] = useState<{ url: string } | null>(null);
+  const [customPlay, setCustomPlay] = useState<{ url: string; dir?: string; name?: string } | null>(null);
   const persistRef = useRef<Persist>(p);
   persistRef.current = p;
   const guestOverrideRef = useRef<GuestData | null>(null);
@@ -1045,6 +1050,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setP((s) => ({ ...s, closeToTray: on }));
     void api.setCloseToTray(on).catch(() => {});
   }, []);
+  const setUpdateEnabled = useCallback((on: boolean) => {
+    setP((s) => ({ ...s, updateEnabled: on }));
+  }, []);
   const setAutoCheckUpdate = useCallback((on: boolean) => {
     setP((s) => ({ ...s, autoCheckUpdate: on }));
   }, []);
@@ -1088,6 +1096,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     downloadLocalEnabled: p.downloadLocalEnabled, setDownloadLocalEnabled,
     downloadDir: p.downloadDir, setDownloadDir,
     closeToTray: p.closeToTray, setCloseToTray,
+    updateEnabled: p.updateEnabled, setUpdateEnabled,
     autoCheckUpdate: p.autoCheckUpdate, setAutoCheckUpdate,
     srTestScale, setSrTestScale,
     srTestDetailGain, setSrTestDetailGain,

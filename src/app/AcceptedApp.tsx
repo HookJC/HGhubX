@@ -211,18 +211,18 @@ function LazyUpdateDialogHost() {
 
 function SourceGate() {
   useLocale();
-  const { sourceState, activeSource, refreshSourceState, oledGuard, autoCheckUpdate } = useStore();
+  const { sourceState, activeSource, refreshSourceState, oledGuard, updateEnabled, autoCheckUpdate } = useStore();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wide, setWide] = useState(() => window.innerWidth >= 860);
   const updateDialogOpen = useAppUpdateDialog() !== null;
   const [pendingDeepLink] = usePendingDeepLink();
   const [pendingSourceFile] = usePendingSourceFile();
 
-  // 设置里关掉「自动检查更新」后，启动与后台轮询都停，只保留手动检查。
+  // 「版本更新」总开关关掉后彻底停查；「自动检查更新」只控制启动与后台轮询，仍保留手动检查。
   useEffect(() => {
-    if (!autoCheckUpdate) return;
+    if (!updateEnabled || !autoCheckUpdate) return;
     return watchUpdateChecks(checkAppUpdateInBackground);
-  }, [autoCheckUpdate]);
+  }, [updateEnabled, autoCheckUpdate]);
 
   useEffect(() => {
     const onResize = () => setWide(window.innerWidth >= 860);

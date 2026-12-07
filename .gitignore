@@ -2,7 +2,9 @@
 node_modules/
 .pnpm-store/
 
-# 构建产物
+# 构建产物（本地统一收拢到 build/；下列路径仍为 CI 约定）
+build/
+.cargo/config.toml
 dist/
 dist-ssr/
 dist-i18n-packs/

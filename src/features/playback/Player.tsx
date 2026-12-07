@@ -27,6 +27,8 @@ type Props = {
   onPlaying?: () => void;
   onTogglePlay?: (playing: boolean) => void;
   onToggleMute?: () => void;
+  onVolumeChange?: (v: number) => void;
+  onSetMuted?: (m: boolean) => void;
   balanceVolume?: boolean;
   controls?: boolean;
   className?: string;
@@ -35,7 +37,7 @@ type Props = {
 
 export default function Player({
   src, scopeKey, poster, autoPlay, active = true, muted = false, volume = 1, loop = false, ambientGlow = false, balanceVolume = false, onEnded, onPlaying,
-  onTogglePlay, onToggleMute, controls = true, className = "", diagnosticContext = {},
+  onTogglePlay, onToggleMute, onVolumeChange, onSetMuted, controls = true, className = "", diagnosticContext = {},
 }: Props) {
   const surfaceRef = useRef<VideoHandle>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -252,9 +254,25 @@ export default function Player({
                 <Button onClick={toggle} aria-label={playing ? tr("暂停") : tr("播放")} className="pressable">
                   {playing ? <IPauseF size={16} /> : <IPlayF size={16} />}
                 </Button>
-                <Button onClick={() => onToggleMute?.()} aria-label={muted ? tr("取消静音") : tr("静音")} className="pressable">
-                  {muted ? <IVolMute size={16} /> : <IVol size={16} />}
-                </Button>
+                <div className="post-player-vol-group">
+                  <Button onClick={() => onToggleMute?.()} aria-label={muted ? tr("取消静音") : tr("静音")} className="pressable">
+                    {muted ? <IVolMute size={16} /> : <IVol size={16} />}
+                  </Button>
+                  <Input aria-label={tr("音量")} type="range" min={0} max={1} step={0.05}
+                    value={muted ? 0 : volume}
+                    style={{ "--fill": `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      onVolumeChange?.(next);
+                      surfaceRef.current?.volume(next);
+                      // 静音时拖动滑块即取消静音（音量存到新值）；点喇叭取消静音则恢复原音量。
+                      if (muted && next > 0) {
+                        if (onSetMuted) onSetMuted(false);
+                        else onToggleMute?.();
+                      }
+                    }}
+                    className="hg-range post-player-vol-range" />
+                </div>
                 <Button onClick={() => setControlsLocked(true)} aria-label={tr("锁定播放控制")} title={tr("锁定播放控制")} aria-pressed={false} className="pressable">
                   <ILockF size={16} />
                 </Button>

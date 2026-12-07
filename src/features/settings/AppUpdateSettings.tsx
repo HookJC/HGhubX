@@ -9,13 +9,13 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { formatAssetSize, UpdateDownloadIcon } from "./UpdateDialog";
 import "./update-about.css";
 
-export default function AppUpdateSettings({ available }: { available: UpdateInfo | null }) {
+export default function AppUpdateSettings({ available, enabled }: { available: UpdateInfo | null; enabled: boolean }) {
   const { toast } = useStore();
   const checking = useRef(false);
   const [busy, setBusy] = useState(false);
 
   async function check() {
-    if (checking.current) return;
+    if (!enabled || checking.current) return;
     checking.current = true;
     setBusy(true);
     try {
@@ -29,6 +29,8 @@ export default function AppUpdateSettings({ available }: { available: UpdateInfo
       setBusy(false);
     }
   }
+
+  if (!enabled) return null;
 
   if (available?.has_update) {
     const publishedDate = available.published_at ? available.published_at.slice(0, 10) : "";

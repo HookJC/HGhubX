@@ -131,6 +131,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   about: {
     localized: [
       N_("更新与关于"),
+      N_("版本更新"),
       N_("检查更新"),
       N_("关于 HGhubX"),
       N_("使用条款与免责声明"),

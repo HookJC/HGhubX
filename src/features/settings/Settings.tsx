@@ -46,7 +46,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
   const localeCatalog = useLocaleCatalog();
   const locale = localeCatalog.locale;
   const hapticLevel = useHapticLevel();
-  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, startupTab, setStartupTab, ambientGlow, setAmbientGlow, skipIntroSecs, skipOutroSecs, hiddenPlaybackButtons, oledGuard, setOledGuard, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, toast, capabilities, activeSource, stack, closeToTray, setCloseToTray, autoCheckUpdate, setAutoCheckUpdate } = useStore();
+  const { theme, themePreference, setTheme, favs, history, muteOnStartup, setMuteOnStartup, preferHevc, setPreferHevc, balanceVolume, setBalanceVolume, startupTab, setStartupTab, ambientGlow, setAmbientGlow, skipIntroSecs, skipOutroSecs, hiddenPlaybackButtons, oledGuard, setOledGuard, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, toast, capabilities, activeSource, stack, closeToTray, setCloseToTray, updateEnabled, setUpdateEnabled, autoCheckUpdate, setAutoCheckUpdate } = useStore();
   const { preferences: contentPrefs } = useContentPreferences();
   const [scrolled, setScrolled] = useState(false);
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
@@ -173,7 +173,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
   const diagSummary = playbackLog.ready && playbackLog.usedBytes > 0
     ? `${playbackLog.enabled ? tr("详细日志已开启") : tr("仅基础日志")} · ${formatLogSize(playbackLog.usedBytes)}`
     : (playbackLog.enabled ? tr("详细日志已开启") : tr("仅基础日志"));
-  const aboutSummary = appUpdate?.has_update ? tr("发现新版本 v{0}", appUpdate.latest) : `v${APP_VERSION}`;
+  const aboutSummary = updateEnabled && appUpdate?.has_update ? tr("发现新版本 v{0}", appUpdate.latest) : `v${APP_VERSION}`;
   const generalSummary = `${themeSummary} · ${localeSummary}`;
   const controlsSummary = hiddenPlaybackButtons.length > 0 ? tr("已隐藏 {0} 个", hiddenPlaybackButtons.length) : tr("全部显示");
 
@@ -372,7 +372,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
                   >
                     <span className="shrink-0 flex items-center" aria-hidden="true">{groupIcons[group]}</span>
                     <span className="ios-settings-rail-label">{tr(SETTING_GROUP_TITLES[group])}</span>
-                    {group === "about" && appUpdate?.has_update && <span aria-hidden="true" className="ios-settings-rail-dot" />}
+                    {group === "about" && updateEnabled && appUpdate?.has_update && <span aria-hidden="true" className="ios-settings-rail-dot" />}
                   </Button>
                 ))}
               </nav>
@@ -744,7 +744,15 @@ export default function Settings({ onBack, wide, initialSection }: { onBack: () 
             </SettingsDisclosure>}
           </>)}
           {section("about", aboutSummary, <>
-            <AppUpdateSettings available={appUpdate} />
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IRefresh size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("版本更新")}</div>
+                <div className="text-[12px] text-mut">{tr("关闭后不再检查更新，包括手动检查")}</div>
+              </div>
+              <Toggle desktop on={updateEnabled} onChange={setUpdateEnabled} label={tr("版本更新")} />
+            </div>
+            <AppUpdateSettings available={appUpdate} enabled={updateEnabled} />
             <Button onClick={() => setAbout(true)} className="ios-settings-row text-left pressable">
               <span className="ios-setting-icon"><IInfo size={16} /></span>
               <div className="flex-1">

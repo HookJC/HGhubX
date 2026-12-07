@@ -1,9 +1,15 @@
 import { lazy, Suspense, useState } from "react";
+import { api } from "../../shared/api/api";
+import { copyText } from "../../shared/lib/clipboard";
+import { buildDownloadUrl, sanitizeFolderName } from "../../shared/lib/downloadLink";
+import { startLocalDownload } from "../../shared/lib/localDownload";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { IBack, ILink, IPlayF, ITrash } from "../../shared/ui/icons";
+import { IBack, IDownload, IFolder, ILink, IPlayF, ITrash } from "../../shared/ui/icons";
+import { Sheet } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
 import { useStore } from "../../shared/model/store";
 import { Loader } from "../../shared/ui/ios/effects";
+import { appName } from "../../edition";
 
 const Player = lazy(() => import("../playback/Player"));
 
@@ -38,14 +44,30 @@ function isPlayableUrl(url: string): boolean {
   }
 }
 
+/** 下载目录缺省为当天日期（本地时区，紧凑纯数字，如 20261207）。 */
+export function defaultDownloadDir(): string {
+  const d = new Date();
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+}
+
+/** 下载名称缺省为发起下载时的本地时间（时分秒，便于排序）。 */
+export function defaultDownloadName(): string {
+  const d = new Date();
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+
 /**
  * 设置页同款页面：左侧栏「播放」→ 右侧填 m3u8/mp4 直链 → 转到首页全屏播放。
  * 直链交给首页的 CustomPlayView，由它用正式播放器（hls.js + 本地代理）放，
  * 所以防盗链/分片请求都跟站内视频走同一条链路。
  */
 export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
-  const { setCustomPlay, setTab, toast } = useStore();
+  const { setCustomPlay, setTab } = useStore();
   const [url, setUrl] = useState("");
+  const [dir, setDir] = useState("");
+  const [name, setName] = useState("");
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [error, setError] = useState("");
 
@@ -57,7 +79,7 @@ export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
     const list = [next, ...recent.filter(item => item !== next)].slice(0, RECENT_MAX);
     setRecent(list);
     writeRecent(list);
-    setCustomPlay({ url: next });
+    setCustomPlay({ url: next, dir: dir.trim(), name: name.trim() });
     setTab("home");
   };
 
@@ -125,6 +147,41 @@ export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
         <section className="ios-settings-section">
           <div className="ios-setting-group ios-settings-frame" data-open="true">
             <div className="ios-settings-row">
+              <span className="ios-setting-icon" aria-hidden="true"><IFolder size={16} /></span>
+              <div className="min-w-0">
+                <div className="text-[14px] text-on">{tr("下载参数")}</div>
+                <div className="text-[12px] text-mut">{tr("首页播放时下载按钮会使用这里的目录和名称")}</div>
+              </div>
+            </div>
+            <div className="ios-settings-panel">
+              <div className="ios-settings-fields">
+                <div className="ios-settings-row" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", alignItems: "start", gap: "14px 16px" }}>
+                  <div className="flex min-w-0 w-full items-center gap-2">
+                    <div className="shrink-0 text-[13px] text-on">{tr("目录")}</div>
+                    <Input value={dir} onChange={(e) => setDir(e.target.value)}
+                      placeholder={tr("留空则使用当前日期，如 {0}", defaultDownloadDir())}
+                      aria-label={tr("下载目录")} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                      className="min-w-0 flex-1" data-playurl-dir="" />
+                  </div>
+                  <div className="flex min-w-0 w-full items-center gap-2">
+                    <div className="shrink-0 text-[13px] text-on">{tr("名称")}</div>
+                    <Input value={name} onChange={(e) => setName(e.target.value)}
+                      placeholder={tr("留空则使用下载时间，如 165811")}
+                      aria-label={tr("下载名称")} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                      className="min-w-0 flex-1" data-playurl-name="" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 px-1 text-[12px] leading-relaxed text-mut">
+            {tr("目录缺省为当天日期，名称缺省为发起下载时的时间；两者都可在下载前修改。")}
+          </p>
+        </section>
+
+        <section className="ios-settings-section">
+          <div className="ios-setting-group ios-settings-frame" data-open="true">
+            <div className="ios-settings-row">
               <span className="ios-setting-icon" aria-hidden="true"><IPlayF size={16} /></span>
               <div className="min-w-0">
                 <div className="text-[14px] text-on">{tr("最近播放")}</div>
@@ -153,9 +210,49 @@ export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
   </div>;
 }
 
-/** 首页的自定义播放：占满首页内容区，正式播放器 + 一条返回栏。 */
-export function CustomPlayView({ url, onClose }: { url: string; onClose: () => void }) {
-  const { muted, volume, ambientGlow, balanceVolume } = useStore();
+/** 首页的自定义播放：占满首页内容区，正式播放器 + 音量/下载控制 + 一条返回栏。 */
+export function CustomPlayView({ url, dir, name, onClose }: { url: string; dir?: string; name?: string; onClose: () => void }) {
+  const { muted, volume, setMuted, setVolume, ambientGlow, balanceVolume,
+    downloadTemplate, downloadBrowserEnabled, downloadLocalEnabled, downloadDir, toast } = useStore();
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  // 目录/名称取播放页填写的值；留空则分别用当天日期（如 20261207）与发起下载时的时间。
+  // 目录名一律不含空格：非法字符由 sanitizeFolderName 转为下划线，用户填写的空格也一并去掉。
+  const downloadName = sanitizeFolderName(name || defaultDownloadName(), appName);
+  const downloadFolder = sanitizeFolderName(dir || defaultDownloadDir(), appName).replace(/\s+/g, "")
+    || defaultDownloadDir();
+  const browserHref = downloadBrowserEnabled
+    ? buildDownloadUrl(downloadTemplate, { name: downloadName, dir: downloadFolder, streamUrl: url })
+    : null;
+  // Rust 本地下载要求绝对路径：播放页填绝对路径直接用；相对目录（含缺省日期）落到设置目录的子级。
+  const rawDir = (dir ?? "").trim();
+  const absoluteDir = /^[A-Za-z]:[\\/]/.test(rawDir) || rawDir.startsWith("/");
+  const settingsDir = downloadDir.trim();
+  const sep = /^[A-Za-z]:[\\/]/.test(settingsDir) || settingsDir.includes("\\") ? "\\" : "/";
+  const localDir = absoluteDir
+    ? rawDir
+    : settingsDir ? `${settingsDir.replace(/[\\/]+$/, "")}${sep}${downloadFolder}` : "";
+  const localReady = downloadLocalEnabled && !!localDir;
+
+  const openBrowser = () => {
+    if (!browserHref) return;
+    void api.openUrl(browserHref).catch(() => toast(tr("打开浏览器失败，请检查下载地址模板"), "info"));
+  };
+  const startLocal = () => {
+    if (!localReady) return;
+    void startLocalDownload({ url, dir: localDir, fileName: downloadName }).then((result) => {
+      if (result.ok) toast(tr("已开始下载，可在「下载」页查看进度"), "ok");
+      else if (result.message.includes("已下载")) toast(tr("这个地址已经下载过了"), "info");
+      else if (result.message.includes("正在下载")) toast(tr("这个地址正在下载中"), "info");
+      else toast(`${tr("下载失败")}：${result.message}`, "info");
+    });
+  };
+  const copyUrl = () => {
+    void copyText(url).then(
+      () => toast(tr("已复制视频地址"), "ok"),
+      () => toast(tr("复制失败，请重试"), "info"),
+    );
+  };
+
   return <div className="absolute inset-0 bg-black flex flex-col" data-custom-play="">
     <div className="flex shrink-0 items-center gap-3 px-4 py-2.5" style={{ paddingTop: "max(10px, var(--sat, 10px))" }}>
       <Button onClick={onClose} className="ios-nav-btn shrink-0" aria-label={tr("返回推荐")}><IBack size={20} /></Button>
@@ -163,13 +260,50 @@ export function CustomPlayView({ url, onClose }: { url: string; onClose: () => v
         <div className="text-[13px] font-semibold leading-tight text-on">{tr("自定义播放")}</div>
         <div className="truncate text-[11px] leading-tight text-mut">{url}</div>
       </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button onClick={() => setDownloadOpen(true)} aria-label={tr("下载")} className="ios-icon-button">
+          <IDownload size={16} />
+        </Button>
+      </div>
     </div>
     <div className="relative flex-1 min-h-0">
       <Suspense fallback={<div className="absolute inset-0 flex items-center justify-center"><Loader className="w-9 h-9 spinner" /></div>}>
         <Player src={url} autoPlay active controls muted={muted} volume={volume}
+          onToggleMute={() => setMuted((m) => !m)} onVolumeChange={setVolume} onSetMuted={setMuted}
           ambientGlow={ambientGlow} balanceVolume={balanceVolume} className="w-full h-full"
           diagnosticContext={{ view: "custom_play" }} />
       </Suspense>
     </div>
+    <Sheet open={downloadOpen} label={tr("下载")} onClose={() => setDownloadOpen(false)}>
+      <div className="flex flex-col p-2">
+        <div className="px-3 py-2 text-[12px] leading-relaxed text-mut">
+          {tr("目录 {0} · 名称 {1}", downloadFolder, downloadName)}
+        </div>
+        {browserHref && <Button className="ios-settings-row text-left pressable" onClick={() => { setDownloadOpen(false); openBrowser(); }}>
+          <span className="ios-setting-icon"><IDownload size={16} /></span>
+          <div className="flex-1 min-w-0">
+            <div className="text-[14px] text-on">{tr("浏览器下载")}</div>
+            <div className="text-[12px] text-mut">{tr("交给外部下载服务")}</div>
+          </div>
+        </Button>}
+        {localReady && <Button className="ios-settings-row text-left pressable" onClick={() => { setDownloadOpen(false); startLocal(); }}>
+          <span className="ios-setting-icon"><IFolder size={16} /></span>
+          <div className="flex-1 min-w-0">
+            <div className="text-[14px] text-on">{tr("下载到本机")}</div>
+            <div className="text-[12px] text-mut">{localDir}</div>
+          </div>
+        </Button>}
+        <Button className="ios-settings-row text-left pressable" onClick={() => { setDownloadOpen(false); copyUrl(); }}>
+          <span className="ios-setting-icon"><ILink size={16} /></span>
+          <div className="flex-1 min-w-0">
+            <div className="text-[14px] text-on">{tr("复制视频地址")}</div>
+            <div className="text-[12px] text-mut">{tr("当前 m3u8 直链")}</div>
+          </div>
+        </Button>
+        {!browserHref && !localReady && <div className="px-3 py-2 text-[12px] text-mut">
+          {tr("请先在设置里配置下载模板或本机目录")}
+        </div>}
+      </div>
+    </Sheet>
   </div>;
 }

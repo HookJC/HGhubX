@@ -668,7 +668,7 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 /* Settings uses one width from its persistent back action through all groups.
    Hidden panels stay mounted to retain drafts without leaving tabbable controls. */
 .ios-settings-column { width:100%; max-width:820px; margin-inline:auto; }
-.ios-settings-column.is-wide-rail { max-width:904px; }
+.ios-settings-column.is-wide-rail { max-width:none; }
 .ios-settings-content { padding-bottom:calc(40px + var(--sab,0px)); }
 .ios-settings-search { margin-bottom:14px; }
 .ios-settings-layout { display:block; }
