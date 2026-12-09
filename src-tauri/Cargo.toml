@@ -115,6 +115,16 @@ winreg = "0.56"
 [target.'cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))'.dependencies]
 rquickjs = { version = "0.14", features = ["bindgen"] }
 
+# 本地开发用：不产 DWARF 调试信息，target 体积和链接耗时都明显下降；
+# 需要断点调试时临时改成 debug = 1 或 "line-tables-only"。
+[profile.dev]
+debug = 0
+incremental = true
+
+# 依赖的调试信息一律不生成（占了 7GB 里的大头，且从不进断点）。
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 panic = "abort"
 codegen-units = 1
