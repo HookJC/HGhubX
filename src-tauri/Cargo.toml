@@ -1,6 +1,6 @@
 [package]
 name = "hghubx"
-version = "3.5.3"
+version = "3.5.7"
 description = "HGhubX client"
 authors = ["HGhubX"]
 license = "PolyForm-Noncommercial-1.0.0"
@@ -116,6 +116,16 @@ windows-sys = { version = "0.61.2", features = ["Win32_Globalization"] }
 # rquickjs-sys 只预置了桌面平台绑定；Android / iOS / OHOS 交叉编译需启用 bindgen 生成对应 ABI 绑定。
 [target.'cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))'.dependencies]
 rquickjs = { version = "0.14", features = ["bindgen"] }
+
+# 本地开发用：不产 DWARF 调试信息，target 体积和链接耗时都明显下降；
+# 需要断点调试时临时改成 debug = 1 或 "line-tables-only"。
+[profile.dev]
+debug = 0
+incremental = true
+
+# 依赖的调试信息一律不生成（占了 7GB 里的大头，且从不进断点）。
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 panic = "abort"

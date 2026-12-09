@@ -157,11 +157,13 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
   const pauseBufferSecs = useSyncExternalStore(subscribeDownloadPrefs, getDownloadPrefs, getDownloadPrefs).pauseBuffer;
   const pausedRef = useRef(paused); pausedRef.current = paused;
   const pauseBufferRef = useRef(pauseBufferSecs); pauseBufferRef.current = pauseBufferSecs;
+  const prevGoalRef = useRef(0);
 
   /**
    * 按「缓存时长」改写 hls 的缓冲窗口：
-   * - 播放中：维持边看边缓的默认窗口（桌面 45 秒、最多 90 秒）。
+   * - 播放中：默认边看边缓 45 秒；若「缓存时长」比默认窗口大，按「缓存时长」预读（只往上抬，不往下压）。
    * - 暂停中：只往后缓「缓存时长」秒，到量就停；0 = 不限制，一路缓到本集结束（同时放开按字节的上限）。
+   * 「缓存时长」= 0 时播放态仍用默认 45 秒，避免一开播就按"整集"预读把内存和流量打满。
    */
   const applyBufferWindow = (hls: Hls, isPaused: boolean, secs: number, kick: boolean) => {
     const playMax = isMobile ? 24 : 45;
@@ -177,6 +179,10 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
       // 0 = 不限制：缓到本集结尾为止；换源时还不知道时长（dur = 0），就先把窗口放到足够大，等拉流自会停在结尾
       goal = secs === 0 ? (dur > 0 ? Math.max(playMax, remain + playMax) : 24 * 3600) : secs;
       goalSize = secs === 0 ? 2 * 1024 * 1000 * 1000 : playMaxSize;
+    } else if (secs > playMax) {
+      // 播放态也尊重「缓存时长」：窗口抬到 secs，字节上限按 ~400 KB/s 折算，最多 512 MB
+      goal = secs;
+      goalSize = Math.min(512 * 1000 * 1000, Math.max(playMaxSize, secs * 400 * 1000));
     }
     cfg.maxBufferLength = goal;
     cfg.maxMaxBufferLength = Math.max(goal, playMaxMax);
@@ -184,8 +190,11 @@ const VideoSurface = forwardRef<VideoHandle, Props>(function VideoSurface(
     trace("buffer.window", {
       paused: isPaused, pause_buffer_secs: secs, max_buffer_length: cfg.maxBufferLength, max_buffer_size: cfg.maxBufferSize,
     });
-    // 暂停前可能已经缓满旧上限停了，放宽后要重新起加载才继续往后补
-    if (kick && isPaused) { try { hls.startLoad(v ? v.currentTime : -1); } catch { /* ignore */ } }
+    // 上限放宽（暂停、或播放中把「缓存时长」调到比默认窗口大）后，之前可能已经缓满旧上限停了，
+    // 要重新起加载才会继续往后补。
+    const raised = goal > prevGoalRef.current + 0.5;
+    prevGoalRef.current = goal;
+    if (kick && (isPaused || raised)) { try { hls.startLoad(v ? v.currentTime : -1); } catch { /* ignore */ } }
   };
   const hostRef = useRef<HTMLDivElement>(null);
   const pageCovered = useContext(PageCoveredContext);

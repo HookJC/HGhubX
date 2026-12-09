@@ -41,7 +41,7 @@ export default function PauseBufferSetting() {
         <div className="ios-download-block-head">
           <div className="min-w-0">
             <div className="text-[13px] text-on">{tr("缓存时长")}</div>
-            <div className="text-[12px] text-mut">{tr("暂停播放后，后台继续往后缓存的视频长度")}</div>
+            <div className="text-[12px] text-mut">{tr("播放中按它预读，暂停后继续缓存这么长（播放中不低于 45s）")}</div>
           </div>
         </div>
 
@@ -62,7 +62,7 @@ export default function PauseBufferSetting() {
         </div>
 
         <p className="mt-3 text-[12px] text-mut leading-relaxed">
-          {tr("默认 {0}s，按 30 秒增减，减到 0 即不限制。缓存越多，暂停后拖动、切回播放越不容易转圈，但也更占流量和内存。", String(DEFAULT_SECS))}
+          {tr("默认 {0}s，按 30 秒增减，减到 0 即暂停时不限制。播放中也会按这个时长预读（不低于 45 秒，0 时按 45 秒）；缓存越多，弱网越不容易卡，但也更占流量和内存。", String(DEFAULT_SECS))}
         </p>
         <div className="ios-download-actions">
           <Button variant="secondary" className="min-h-10 px-4 text-[13px]" disabled={secs === DEFAULT_SECS}
