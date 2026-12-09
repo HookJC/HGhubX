@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../../shared/api/api";
 import { copyText } from "../../shared/lib/clipboard";
 import { buildDownloadUrl, sanitizeFolderName } from "../../shared/lib/downloadLink";
@@ -8,6 +8,7 @@ import { IBack, IDownload, IFolder, ILink, IPlayF, ITrash } from "../../shared/u
 import { Sheet } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
 import { useStore } from "../../shared/model/store";
+import { EMPTY_PLAY_DRAFT, PLAY_DRAFT_KEY, readDraft, writeDraft, type PlayDraft } from "../../shared/storage/storage";
 import { Loader } from "../../shared/ui/ios/effects";
 import { appName } from "../../edition";
 
@@ -65,11 +66,18 @@ export function defaultDownloadName(): string {
  */
 export default function PlayUrlPage({ onBack }: { onBack: () => void }) {
   const { setCustomPlay, setTab } = useStore();
-  const [url, setUrl] = useState("");
-  const [dir, setDir] = useState("");
-  const [name, setName] = useState("");
+  // 切到别的页面再回来（以及重启）都保留已填写的地址 / 目录 / 名称。
+  const [initial] = useState<PlayDraft>(() => readDraft(PLAY_DRAFT_KEY, EMPTY_PLAY_DRAFT));
+  const [url, setUrl] = useState(initial.url);
+  const [dir, setDir] = useState(initial.dir);
+  const [name, setName] = useState(initial.name);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const draft: PlayDraft = { url, dir, name };
+    writeDraft(PLAY_DRAFT_KEY, draft);
+  }, [url, dir, name]);
 
   const play = (raw: string) => {
     const next = normalizeUrl(raw);

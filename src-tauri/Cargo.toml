@@ -110,6 +110,8 @@ tauri-plugin-updater = "=2.14.1"
 [target.'cfg(target_os = "windows")'.dependencies]
 # 读 HKCU Internet Settings 判断系统代理是否启用（只报 bool，地址交给 reqwest system-proxy）。
 winreg = "0.56"
+# 解析脚本输出按系统 ANSI 代码页（GBK）兜底解码，避免 Windows 中文日志乱码。
+windows-sys = { version = "0.61.2", features = ["Win32_Globalization"] }
 
 # rquickjs-sys 只预置了桌面平台绑定；Android / iOS / OHOS 交叉编译需启用 bindgen 生成对应 ABI 绑定。
 [target.'cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))'.dependencies]

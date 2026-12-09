@@ -1,0 +1,6 @@
+{
+  "build": {
+    "frontendDist": "../build/dist",
+    "beforeBuildCommand": ""
+  }
+}

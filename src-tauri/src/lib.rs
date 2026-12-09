@@ -12,6 +12,7 @@ mod ios_layout;
 mod ios_media_http;
 mod lines;
 mod local_download;
+mod parse;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux_http;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
@@ -482,6 +483,10 @@ pub fn run() {
             updater::install_desktop_update,
             updater::cancel_desktop_update,
             api::update::open_url,
+            parse::parse_scripts_dir,
+            parse::parse_list_scripts,
+            parse::parse_pick_dir,
+            parse::parse_run,
             local_download::local_download_start,
             local_download::local_download_tasks,
             local_download::local_download_cancel,

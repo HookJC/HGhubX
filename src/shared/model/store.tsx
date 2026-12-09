@@ -45,6 +45,7 @@ export type Page =
   | { kind: "settings"; key: string; section?: "内容偏好" }
   | { kind: "downloads"; key: string }
   | { kind: "playurl"; key: string }
+  | { kind: "parse"; key: string }
   | { kind: "posts"; key: string }
   | { kind: "post"; key: string; id: number }
   | { kind: "topics"; key: string }
@@ -62,6 +63,7 @@ export type PageInput =
   | { kind: "settings"; section?: "内容偏好" }
   | { kind: "downloads" }
   | { kind: "playurl" }
+  | { kind: "parse" }
   | { kind: "posts" }
   | { kind: "post"; id: number }
   | { kind: "topics" }

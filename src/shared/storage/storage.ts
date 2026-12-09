@@ -87,3 +87,40 @@ export function writeLocaleBarDismissed(dismissed: boolean): void {
     /* 隐私模式或存储受限时保持内存态生效 */
   }
 }
+
+/** 播放页 / 解析页的输入草稿：侧栏切走再回来（以及重启）都保留用户填过的内容。 */
+export const PLAY_DRAFT_KEY = "hghubx:playurl:draft";
+export const PARSE_DRAFT_KEY = "hghubx:parse:draft";
+
+export type PlayDraft = { url: string; dir: string; name: string };
+export type ParseDraft = {
+  url: string;
+  start: string;
+  end: string;
+  dir: string;
+  script: string;
+  result: unknown | null;
+  runInfo: unknown | null;
+};
+
+export const EMPTY_PLAY_DRAFT: PlayDraft = { url: "", dir: "", name: "" };
+export const EMPTY_PARSE_DRAFT: ParseDraft = {
+  url: "", start: "1", end: "10", dir: "", script: "", result: null, runInfo: null,
+};
+
+/** 读草稿：缺字段用默认值补齐，坏数据静默回退，避免旧内容让页面崩掉。 */
+export function readDraft<T extends object>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+    return { ...fallback, ...(parsed as Partial<T>) } as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function writeDraft(key: string, value: unknown): void {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 存储不可用只影响草稿保持 */ }
+}
